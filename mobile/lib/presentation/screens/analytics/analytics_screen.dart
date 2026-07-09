@@ -1,7 +1,8 @@
-// lib/presentation/screens/analytics/analytics_screen.dart — versi final
+// lib/presentation/screens/analytics/analytics_screen.dart
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/constants/app_constants.dart';
 import '../../../providers/analytics_provider.dart';
 import 'widgets/anomaly_list.dart';
@@ -22,84 +23,41 @@ class AnalyticsScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Smart Insights')),
       body: RefreshIndicator(
         color: AppColors.primary,
-        backgroundColor: AppColors.elevated,
-        onRefresh: () async {
-          ref.invalidate(spendingAlertProvider);
-          ref.invalidate(budgetRiskProvider);
-          ref.invalidate(spendingPredictionProvider);
-          ref.invalidate(savingRecommendationProvider);
-          ref.invalidate(financialHealthProvider);
-          ref.invalidate(anomalyDetectionProvider);
-          ref.invalidate(monthlyReviewProvider);
-          ref.invalidate(noSpendDayProvider);
-          await ref.read(spendingAlertProvider.future).catchError((_) {});
-        },
+        onRefresh: () => _onRefresh(ref),
         child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            // 1. Spending Alert — paling urgent, taruh paling atas
-            const SpendingAlertCard(),
-
-            const SizedBox(height: 20),
-
-            // 2. Financial Health Score
-            _sectionTitle('Skor Kesehatan Finansial'),
-            const SizedBox(height: 10),
-            const FinancialHealthCard(),
-
-            const SizedBox(height: 20),
-
-            // 3. Budget Risk — risiko aktif
-            _sectionTitle('Risiko Budget'),
-            const SizedBox(height: 10),
-            const BudgetRiskList(),
-
-            const SizedBox(height: 20),
-
-            // 4. Spending Prediction — proyeksi bulan ini
-            _sectionTitle('Prediksi Pengeluaran'),
-            const SizedBox(height: 10),
-            const SpendingPredictionCard(),
-
-            const SizedBox(height: 20),
-
-            // 5. Saving Recommendation — rekomendasi per goal
-            _sectionTitle('Rekomendasi Tabungan'),
-            const SizedBox(height: 10),
-            const SavingRecommendationCard(),
-
-            const SizedBox(height: 20),
-
-            // 6. Anomaly Detection — transaksi tidak wajar
-            _sectionTitle('Transaksi Tidak Wajar'),
-            const SizedBox(height: 10),
-            const AnomalyList(),
-
-            const SizedBox(height: 20),
-
-            // 7. No Spend Day — streak
-            _sectionTitle('No-Spend Streak'),
-            const SizedBox(height: 10),
-            const NoSpendDayCard(),
-
-            const SizedBox(height: 20),
-
-            // 8. Monthly Review — laporan bulan lalu
-            _sectionTitle('Ulasan Bulan Lalu'),
-            const SizedBox(height: 10),
-            const MonthlyReviewCard(),
-
-            const SizedBox(height: 32),
+          padding: AppSpacing.screenPadding,
+          children: const [
+            SpendingAlertCard(),
+            SizedBox(height: AppSpacing.md),
+            FinancialHealthCard(),
+            SizedBox(height: AppSpacing.md),
+            BudgetRiskList(),
+            SizedBox(height: AppSpacing.md),
+            SpendingPredictionCard(),
+            SizedBox(height: AppSpacing.md),
+            SavingRecommendationCard(),
+            SizedBox(height: AppSpacing.md),
+            AnomalyList(),
+            SizedBox(height: AppSpacing.md),
+            NoSpendDayCard(),
+            SizedBox(height: AppSpacing.md),
+            MonthlyReviewCard(),
           ],
         ),
       ),
     );
   }
 
-  Widget _sectionTitle(String title) {
-    return Text(
-      title.toUpperCase(),
-      style: AppTextStyles.sectionTitle,
-    );
+  Future<void> _onRefresh(WidgetRef ref) async {
+    await Future.wait([
+      ref.refresh(spendingAlertProvider.future),
+      ref.refresh(financialHealthProvider.future),
+      ref.refresh(budgetRiskProvider.future),
+      ref.refresh(spendingPredictionProvider.future),
+      ref.refresh(savingRecommendationProvider.future),
+      ref.refresh(anomalyDetectionProvider.future),
+      ref.refresh(noSpendDayProvider.future),
+      ref.refresh(monthlyReviewProvider.future),
+    ]);
   }
 }

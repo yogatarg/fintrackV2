@@ -19,10 +19,10 @@ Future<DateTime?> showAppDatePicker({
       return Theme(
         data: Theme.of(context).copyWith(
           colorScheme: const ColorScheme.dark(
-            primary: AppColors.primary,           // warna header & tanggal terpilih
-            onPrimary: Colors.black,              // teks di atas primary
-            surface: AppColors.surface,           // background calendar
-            onSurface: AppColors.textPrimary,     // teks tanggal
+            primary: AppColors.primary, // warna header & tanggal terpilih
+            onPrimary: Colors.black, // teks di atas primary
+            surface: AppColors.surface, // background calendar
+            onSurface: AppColors.textPrimary, // teks tanggal
             secondary: AppColors.accent,
             onSecondary: Colors.white,
           ),
@@ -31,7 +31,6 @@ Future<DateTime?> showAppDatePicker({
               foregroundColor: AppColors.primary,
             ),
           ),
-          dialogBackgroundColor: AppColors.surface,
           textTheme: const TextTheme(
             bodyMedium: TextStyle(color: AppColors.textPrimary),
             bodyLarge: TextStyle(color: AppColors.textPrimary),
@@ -43,6 +42,7 @@ Future<DateTime?> showAppDatePicker({
             titleMedium: TextStyle(color: AppColors.textMuted),
             titleSmall: TextStyle(color: AppColors.textMuted),
           ),
+          dialogTheme: DialogThemeData(backgroundColor: AppColors.surface),
         ),
         child: child!,
       );
@@ -78,7 +78,6 @@ Future<DateTimeRange?> showAppDateRangePicker({
               foregroundColor: AppColors.primary,
             ),
           ),
-          dialogBackgroundColor: AppColors.surface,
           appBarTheme: const AppBarTheme(
             backgroundColor: AppColors.elevated,
             foregroundColor: AppColors.textPrimary,
@@ -89,6 +88,7 @@ Future<DateTimeRange?> showAppDateRangePicker({
               fontWeight: FontWeight.w600,
             ),
           ),
+          dialogTheme: DialogThemeData(backgroundColor: AppColors.surface),
         ),
         child: child!,
       );

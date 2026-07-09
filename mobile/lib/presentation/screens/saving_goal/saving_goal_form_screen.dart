@@ -1,18 +1,25 @@
 // lib/presentation/screens/saving_goal/saving_goal_form_screen.dart
 
+import 'package:drift/drift.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/constants/app_constants.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/utils/date_formatter.dart';
-import '../../../data/models/saving_goal_model.dart';
 import '../../../providers/saving_goal_provider.dart';
 import '../../widgets/common/custom_button.dart';
 import '../../widgets/common/custom_text_field.dart';
-import '../../../core/utils/date_picker_helper.dart';
+
+String _formatAmountForInput(double amount) {
+  if (amount == amount.roundToDouble()) {
+    return amount.toStringAsFixed(0);
+  }
+  return amount.toString();
+}
 
 class SavingGoalFormScreen extends ConsumerStatefulWidget {
-  final SavingGoalModel? goal;
+  final SavingGoal? goal;
 
   const SavingGoalFormScreen({super.key, this.goal});
 
@@ -23,22 +30,27 @@ class SavingGoalFormScreen extends ConsumerStatefulWidget {
 
 class _SavingGoalFormScreenState extends ConsumerState<SavingGoalFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _targetController = TextEditingController();
-  DateTime _deadline = DateTime.now().add(const Duration(days: 365));
-  bool _isSubmitting = false;
+  late final TextEditingController _nameController;
+  late final TextEditingController _targetController;
+  late DateTime _deadline;
+  bool _isSaving = false;
 
   bool get _isEdit => widget.goal != null;
+
+  DateTime get _minDeadline {
+    final tomorrow = DateTime.now().add(const Duration(days: 1));
+    return DateTime(tomorrow.year, tomorrow.month, tomorrow.day);
+  }
 
   @override
   void initState() {
     super.initState();
-    if (_isEdit) {
-      final g = widget.goal!;
-      _nameController.text = g.name;
-      _targetController.text = g.targetAmount.toStringAsFixed(0);
-      _deadline = DateTime.parse(g.deadline);
-    }
+    final goal = widget.goal;
+    _nameController = TextEditingController(text: goal?.name ?? '');
+    _targetController = TextEditingController(
+      text: goal != null ? _formatAmountForInput(goal.targetAmount) : '',
+    );
+    _deadline = goal?.deadline ?? _minDeadline;
   }
 
   @override
@@ -49,55 +61,62 @@ class _SavingGoalFormScreenState extends ConsumerState<SavingGoalFormScreen> {
   }
 
   Future<void> _pickDeadline() async {
-    final picked = await showAppDatePicker(
+    final minDeadline = _minDeadline;
+    final picked = await showDatePicker(
       context: context,
-      initialDate: _deadline,
-      firstDate: DateTime.now().add(const Duration(days: 1)),
-      lastDate: DateTime(2035),
+      initialDate: _deadline.isBefore(minDeadline) ? minDeadline : _deadline,
+      firstDate: minDeadline,
+      lastDate: DateTime(DateTime.now().year + 20, 12, 31),
     );
-    if (picked != null) setState(() => _deadline = picked);
+    if (picked != null) {
+      setState(() => _deadline = picked);
+    }
   }
 
-  Future<void> _handleSubmit() async {
-    if (_isSubmitting) return;
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() => _isSubmitting = true);
+    setState(() => _isSaving = true);
 
-    final data = {
-      'name': _nameController.text.trim(),
-      'target_amount': double.parse(_targetController.text),
-      'deadline': DateFormatter.toApiFormat(_deadline),
-    };
+    final name = _nameController.text.trim();
+    final target = double.parse(
+      _targetController.text.replaceAll(',', '.'),
+    );
+    final notifier = ref.read(savingGoalProvider.notifier);
 
-    bool success;
+    final bool success;
     if (_isEdit) {
-      success = await ref
-          .read(savingGoalProvider.notifier)
-          .update(widget.goal!.id, data);
-    } else {
-      success = await ref.read(savingGoalProvider.notifier).create(data);
-    }
-
-    setState(() => _isSubmitting = false);
-
-    if (success && mounted) {
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            _isEdit ? 'Target berhasil diperbarui.' : 'Target berhasil dibuat.',
-          ),
-          backgroundColor: AppColors.primary,
+      success = await notifier.update(
+        widget.goal!.id,
+        SavingGoalsCompanion(
+          name: Value(name),
+          targetAmount: Value(target),
+          deadline: Value(_deadline),
         ),
       );
-    } else if (mounted) {
+    } else {
+      success = await notifier.create(
+        SavingGoalsCompanion.insert(
+          name: name,
+          targetAmount: target,
+          deadline: _deadline,
+        ),
+      );
+    }
+
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+
+    if (success) {
+      Navigator.of(context).pop();
+    } else {
+      final error = ref.read(savingGoalProvider).errorMessage;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
+          backgroundColor: AppColors.expense,
           content: Text(
-            ref.read(savingGoalProvider).errorMessage ?? 'Terjadi kesalahan.',
+            'Gagal menyimpan target${error != null ? ': $error' : ''}',
           ),
-          backgroundColor: Colors.red,
         ),
       );
     }
@@ -106,86 +125,58 @@ class _SavingGoalFormScreenState extends ConsumerState<SavingGoalFormScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text(_isEdit ? 'Edit Target' : 'Buat Target Tabungan'),
-        backgroundColor: AppColors.background,
-        elevation: 0,
+        title: Text(
+          _isEdit ? 'Ubah Target Tabungan' : 'Tambah Target Tabungan',
+        ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CustomTextField(
-                label: 'Nama Target',
-                controller: _nameController,
-                prefixIcon: const Icon(Icons.flag_outlined),
-                validator: (v) =>
-                    v == null || v.isEmpty ? 'Nama tidak boleh kosong' : null,
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: AppSpacing.screenPadding,
+          children: [
+            CustomTextField(
+              controller: _nameController,
+              label: 'Nama Target',
+              validator: (value) => (value == null || value.trim().isEmpty)
+                  ? 'Nama wajib diisi'
+                  : null,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            CustomTextField(
+              controller: _targetController,
+              label: 'Target Nominal',
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
               ),
-
-              const SizedBox(height: 16),
-
-              CustomTextField(
-                label: 'Target Nominal',
-                controller: _targetController,
-                keyboardType: TextInputType.number,
-                prefixIcon: const Icon(Icons.savings_outlined),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
-                ],
-                validator: (v) {
-                  if (v == null || v.isEmpty)
-                    return 'Target tidak boleh kosong';
-                  final amount = double.tryParse(v);
-                  if (amount == null || amount < 1000) {
-                    return 'Target minimal Rp1.000';
-                  }
-                  return null;
-                },
-              ),
-
-              const SizedBox(height: 16),
-
-              const Text(
-                'Deadline',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              const SizedBox(height: 8),
-              InkWell(
-                onTap: _pickDeadline,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade50,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey.shade300),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.calendar_today, size: 18),
-                      const SizedBox(width: 10),
-                      Text(DateFormatter.toApiFormat(_deadline)),
-                    ],
-                  ),
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Target wajib diisi';
+                }
+                final parsed = double.tryParse(value.replaceAll(',', '.'));
+                if (parsed == null || parsed <= 0) {
+                  return 'Target tidak valid';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            InkWell(
+              onTap: _pickDeadline,
+              child: InputDecorator(
+                decoration: const InputDecoration(labelText: 'Deadline'),
+                child: Text(
+                  DateFormatter.toDisplay(_deadline.toIso8601String()),
                 ),
               ),
-
-              const SizedBox(height: 32),
-
-              CustomButton(
-                label: _isEdit ? 'Simpan Perubahan' : 'Buat Target',
-                onPressed: _handleSubmit,
-                isLoading: _isSubmitting,
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            CustomButton(
+              label: _isEdit ? 'Simpan Perubahan' : 'Tambah Target',
+              isLoading: _isSaving,
+              onPressed: _submit,
+            ),
+          ],
         ),
       ),
     );

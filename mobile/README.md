@@ -1,17 +1,45 @@
-# mobile
+# FinTrack — Offline First Personal Finance
 
-A new Flutter project.
+Aplikasi keuangan pribadi yang berjalan 100% offline — semua data tersimpan
+lokal di perangkat, tidak ada server, tidak ada koneksi internet yang
+dibutuhkan.
 
-## Getting Started
+## Tech Stack
 
-This project is a starting point for a Flutter application.
+- **Flutter** + Dart
+- **Drift** (SQLite ORM) untuk database lokal
+- **Riverpod** untuk state management
+- **fl_chart** untuk grafik
 
-A few resources to get you started if this is your first Flutter project:
+## Fitur
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+- **Wallet** — kelola banyak dompet (tunai, bank, e-wallet, investasi)
+- **Kategori** — kategori income/expense (default + custom)
+- **Transaksi** — catat income/expense dengan filter & pengelompokan tanggal
+- **Budget** — target pengeluaran per kategori dengan deteksi risiko otomatis
+- **Saving Goal** — target tabungan dengan progress tracking & auto-complete
+- **Analytics** — 8 insight otomatis: spending alert, financial health score,
+  budget risk, spending prediction, saving recommendation, anomaly detection,
+  no-spend day streak, monthly review
+- **Backup/Export** — export data ke JSON atau CSV
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Build
+
+```bash
+flutter pub get
+flutter build apk --release --split-per-abi
+```
+
+## Testing
+
+```bash
+flutter test
+```
+
+Test suite: 11 file, 81 test (DAO/business-logic tests + widget tests
+terhadap database SQLite in-memory).
+
+## Development
+
+Lihat [CLAUDE.md](CLAUDE.md) untuk detail arsitektur, roadmap migrasi, dan
+catatan pengembangan.

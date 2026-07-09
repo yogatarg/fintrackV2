@@ -4,10 +4,10 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/currency_formatter.dart';
-import '../../../data/models/dashboard_model.dart';
+import '../../../providers/dashboard_provider.dart';
 
 class ExpenseChart extends StatefulWidget {
-  final List<ExpenseByCategoryModel> data;
+  final List<ExpenseByCategoryData> data;
 
   const ExpenseChart({super.key, required this.data});
 
@@ -82,9 +82,7 @@ class _ExpenseChartState extends State<ExpenseChart> {
                   color: color,
                   value: item.total,
                   // Persentase di dalam slice jika cukup besar
-                  title: pct >= 10
-                      ? '${pct.toStringAsFixed(0)}%'
-                      : '',
+                  title: pct >= 10 ? '${pct.toStringAsFixed(0)}%' : '',
                   radius: isTouched ? 88 : 75,
                   titleStyle: const TextStyle(
                     fontSize: 12,
@@ -109,8 +107,7 @@ class _ExpenseChartState extends State<ExpenseChart> {
         _buildLegend(total),
 
         // Detail card saat ada yang di-tap
-        if (_touchedIndex >= 0 &&
-            _touchedIndex < widget.data.length) ...[
+        if (_touchedIndex >= 0 && _touchedIndex < widget.data.length) ...[
           const SizedBox(height: 12),
           _buildTouchedDetail(
             widget.data[_touchedIndex],
@@ -142,7 +139,7 @@ class _ExpenseChartState extends State<ExpenseChart> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
               color: isTouched
-                  ? color.withOpacity(0.15)
+                  ? color.withValues(alpha: 0.15)
                   : AppColors.elevated,
               borderRadius: BorderRadius.circular(AppRadius.full),
               border: Border.all(
@@ -166,9 +163,7 @@ class _ExpenseChartState extends State<ExpenseChart> {
                   '${item.categoryName} $pct%',
                   style: TextStyle(
                     fontSize: 11,
-                    fontWeight: isTouched
-                        ? FontWeight.w600
-                        : FontWeight.w400,
+                    fontWeight: isTouched ? FontWeight.w600 : FontWeight.w400,
                     color: isTouched ? color : AppColors.textMuted,
                   ),
                 ),
@@ -181,7 +176,7 @@ class _ExpenseChartState extends State<ExpenseChart> {
   }
 
   Widget _buildTouchedDetail(
-    ExpenseByCategoryModel item,
+    ExpenseByCategoryData item,
     Color color,
     double total,
   ) {
@@ -191,9 +186,9 @@ class _ExpenseChartState extends State<ExpenseChart> {
       duration: const Duration(milliseconds: 200),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.08),
+        color: color.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: color.withOpacity(0.25)),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
       child: Row(
         children: [

@@ -1,19 +1,26 @@
 // lib/presentation/screens/budget/budget_form_screen.dart
 
+import 'package:drift/drift.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/constants/app_constants.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/utils/date_formatter.dart';
-import '../../../data/models/budget_model.dart';
 import '../../../providers/budget_provider.dart';
 import '../../../providers/category_provider.dart';
 import '../../widgets/common/custom_button.dart';
 import '../../widgets/common/custom_text_field.dart';
-import '../../../core/utils/date_picker_helper.dart';
+
+String _formatAmountForInput(double amount) {
+  if (amount == amount.roundToDouble()) {
+    return amount.toStringAsFixed(0);
+  }
+  return amount.toString();
+}
 
 class BudgetFormScreen extends ConsumerStatefulWidget {
-  final BudgetModel? budget;
+  final Budget? budget;
 
   const BudgetFormScreen({super.key, this.budget});
 
@@ -23,29 +30,28 @@ class BudgetFormScreen extends ConsumerStatefulWidget {
 
 class _BudgetFormScreenState extends ConsumerState<BudgetFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _amountController = TextEditingController();
-
+  late final TextEditingController _amountController;
   int? _categoryId;
-  DateTime _periodStart = DateTime.now().copyWith(day: 1);
-  DateTime _periodEnd = DateTime(
-    DateTime.now().year,
-    DateTime.now().month + 1,
-    0,
-  );
-  bool _isSubmitting = false;
+  late DateTime _periodStart;
+  late DateTime _periodEnd;
+  bool _isSaving = false;
 
   bool get _isEdit => widget.budget != null;
+
+  DateTime get _maxPeriodEnd =>
+      DateTime(_periodStart.year + 1, _periodStart.month, _periodStart.day);
 
   @override
   void initState() {
     super.initState();
-    if (_isEdit) {
-      final b = widget.budget!;
-      _amountController.text = b.amount.toStringAsFixed(0);
-      _categoryId = b.category.id;
-      _periodStart = DateTime.parse(b.periodStart);
-      _periodEnd = DateTime.parse(b.periodEnd);
-    }
+    final budget = widget.budget;
+    _amountController = TextEditingController(
+      text: budget != null ? _formatAmountForInput(budget.amount) : '',
+    );
+    _categoryId = budget?.categoryId;
+    _periodStart = budget?.periodStart ?? DateTime.now();
+    _periodEnd =
+        budget?.periodEnd ?? DateTime.now().add(const Duration(days: 30));
   }
 
   @override
@@ -55,286 +61,169 @@ class _BudgetFormScreenState extends ConsumerState<BudgetFormScreen> {
   }
 
   Future<void> _pickPeriodStart() async {
-    final picked = await showAppDatePicker(
+    final picked = await showDatePicker(
       context: context,
       initialDate: _periodStart,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(DateTime.now().year + 2, 12, 31),
     );
-    if (picked != null) {
-      setState(() {
-        _periodStart = picked;
-        if (_periodEnd.isBefore(_periodStart)) {
-          _periodEnd = DateTime(picked.year, picked.month + 1, 0);
-        }
-      });
-    }
+    if (picked == null) return;
+
+    setState(() {
+      _periodStart = picked;
+      // Pastikan periodEnd tetap valid: tidak sebelum periodStart baru,
+      // dan tidak melebihi 1 tahun dari periodStart baru.
+      final maxEnd = _maxPeriodEnd;
+      if (_periodEnd.isBefore(_periodStart) || _periodEnd.isAfter(maxEnd)) {
+        _periodEnd = maxEnd;
+      }
+    });
   }
 
   Future<void> _pickPeriodEnd() async {
-    final maxEnd = DateTime(
-      _periodStart.year + 1,
-      _periodStart.month,
-      _periodStart.day,
-    );
-    final picked = await showAppDatePicker(
+    final maxEnd = _maxPeriodEnd;
+    final picked = await showDatePicker(
       context: context,
-      initialDate: _periodEnd,
-      firstDate: _periodStart.add(const Duration(days: 1)),
+      initialDate: _periodEnd.isAfter(maxEnd) ? maxEnd : _periodEnd,
+      firstDate: _periodStart,
       lastDate: maxEnd,
     );
-    if (picked != null) setState(() => _periodEnd = picked);
+    if (picked != null) {
+      setState(() => _periodEnd = picked);
+    }
   }
 
-  Future<void> _handleSubmit() async {
-    if (_isSubmitting) return;
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     if (_categoryId == null) {
-      _showSnack('Pilih kategori terlebih dahulu.', isError: true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.expense,
+          content: Text('Pilih kategori terlebih dahulu.'),
+        ),
+      );
       return;
     }
 
-    final data = {
-      'category_id': _categoryId,
-      'amount': double.parse(_amountController.text),
-      'period_start': DateFormatter.toApiFormat(_periodStart),
-      'period_end': DateFormatter.toApiFormat(_periodEnd),
-    };
+    setState(() => _isSaving = true);
 
-    if (!_isEdit) {
-      final existingBudgets = ref.read(budgetProvider).budgets;
-      final hasOverlap = existingBudgets.any((b) {
-        if (b.category.id != _categoryId) return false;
-        final existingStart = DateTime.parse(b.periodStart);
-        final existingEnd = DateTime.parse(b.periodEnd);
-        return _periodStart.isBefore(
-              existingEnd.add(const Duration(days: 1)),
-            ) &&
-            _periodEnd.isAfter(existingStart.subtract(const Duration(days: 1)));
-      });
-
-      if (hasOverlap) {
-        _showSnack(
-          'Budget untuk kategori ini sudah ada di periode yang overlap.',
-          isError: true,
-        );
-        return;
-      }
-    }
-
-    setState(() => _isSubmitting = true);
+    final amount = double.parse(_amountController.text.replaceAll(',', '.'));
+    final notifier = ref.read(budgetProvider.notifier);
 
     final bool success;
     if (_isEdit) {
-      success = await ref
-          .read(budgetProvider.notifier)
-          .update(widget.budget!.id, data);
+      success = await notifier.update(
+        widget.budget!.id,
+        BudgetsCompanion(
+          amount: Value(amount),
+          periodStart: Value(_periodStart),
+          periodEnd: Value(_periodEnd),
+        ),
+      );
     } else {
-      success = await ref.read(budgetProvider.notifier).create(data);
-    }
-
-    if (mounted) {
-      setState(() => _isSubmitting = false);
-    }
-
-    if (success && mounted) {
-      Navigator.pop(context);
-      _showSnack(
-        _isEdit ? 'Budget berhasil diperbarui.' : 'Budget berhasil dibuat.',
-      );
-    } else if (mounted) {
-      _showSnack(
-        ref.read(budgetProvider).errorMessage ?? 'Terjadi kesalahan.',
-        isError: true,
+      success = await notifier.create(
+        BudgetsCompanion.insert(
+          categoryId: _categoryId!,
+          amount: amount,
+          periodStart: _periodStart,
+          periodEnd: _periodEnd,
+        ),
       );
     }
-  }
 
-  void _showSnack(String message, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? Colors.red : AppColors.primary,
-      ),
-    );
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+
+    if (success) {
+      Navigator.of(context).pop();
+    } else {
+      final error = ref.read(budgetProvider).errorMessage;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.expense,
+          content: Text(
+            'Gagal menyimpan budget${error != null ? ': $error' : ''}',
+          ),
+        ),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final categoryState = ref.watch(categoryProvider);
-
-    if (categoryState.isLoading) {
-      return Scaffold(
-        appBar: AppBar(title: Text(_isEdit ? 'Edit Budget' : 'Tambah Budget')),
-        body: const Center(child: CircularProgressIndicator()),
-      );
-    }
-
-    // Budget hanya untuk kategori expense
-    final expenseCategories = categoryState.categories
-        .where((c) => c.type == 'expense')
-        .toList();
-
-    if (expenseCategories.isEmpty) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Tambah Budget')),
-        body: const Center(
-          child: Text(
-            'Belum ada kategori pengeluaran.\nBuat kategori terlebih dahulu.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey),
-          ),
-        ),
-      );
-    }
+    final expenseCategories = ref.watch(categoryProvider).expenseCategories;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text(_isEdit ? 'Edit Budget' : 'Tambah Budget'),
-        backgroundColor: AppColors.background,
-        elevation: 0,
+        title: Text(_isEdit ? 'Ubah Budget' : 'Tambah Budget'),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Kategori',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<int>(
-                value: _categoryId,
-                dropdownColor: AppColors.surface,
-                style: const TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 15,
-                ),
-                iconEnabledColor: AppColors.textMuted,
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: AppColors.surface,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    borderSide: const BorderSide(color: AppColors.border),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    borderSide: const BorderSide(
-                      color: AppColors.border,
-                      width: 0.8,
-                    ),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    borderSide: const BorderSide(
-                      color: AppColors.primary,
-                      width: 1.5,
-                    ),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                ),
-                hint: const Text(
-                  'Pilih Kategori',
-                  style: TextStyle(color: AppColors.textMuted),
-                ),
-                // Saat edit, kategori tidak bisa diubah (1 budget = 1 kategori per periode)
-                items: expenseCategories
-                    .map(
-                      (c) => DropdownMenuItem(
-                        value: c.id,
-                        child: Text(
-                          c.name,
-                          style: const TextStyle(color: AppColors.textPrimary),
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: _isEdit
-                    ? null
-                    : (v) => setState(() => _categoryId = v),
-              ),
-
-              const SizedBox(height: 16),
-
-              CustomTextField(
-                label: 'Jumlah Budget',
-                controller: _amountController,
-                keyboardType: TextInputType.number,
-                prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
-                ],
-                validator: (v) {
-                  if (v == null || v.isEmpty)
-                    return 'Jumlah tidak boleh kosong';
-                  final amount = double.tryParse(v);
-                  if (amount == null || amount < 1000) {
-                    return 'Jumlah minimal Rp1.000';
-                  }
-                  return null;
-                },
-              ),
-
-              const SizedBox(height: 16),
-
-              const Text(
-                'Periode Mulai',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              const SizedBox(height: 8),
-              _buildDatePicker(_periodStart, _pickPeriodStart),
-
-              const SizedBox(height: 16),
-
-              const Text(
-                'Periode Selesai',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              const SizedBox(height: 8),
-              _buildDatePicker(_periodEnd, _pickPeriodEnd),
-              const SizedBox(height: 6),
-              Text(
-                'Periode budget maksimal 1 tahun dari tanggal mulai.',
-                style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
-              ),
-
-              const SizedBox(height: 32),
-
-              CustomButton(
-                label: _isEdit ? 'Simpan Perubahan' : 'Buat Budget',
-                onPressed: _handleSubmit,
-                isLoading: _isSubmitting,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDatePicker(DateTime date, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: Colors.grey.shade50,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.grey.shade300),
-        ),
-        child: Row(
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: AppSpacing.screenPadding,
           children: [
-            const Icon(Icons.calendar_today, size: 18),
-            const SizedBox(width: 10),
-            Text(DateFormatter.toApiFormat(date)),
+            DropdownButtonFormField<int>(
+              initialValue: _categoryId,
+              decoration: const InputDecoration(labelText: 'Kategori'),
+              items: expenseCategories
+                  .map(
+                    (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
+                  )
+                  .toList(),
+              // Saat edit, kategori tidak bisa diubah.
+              onChanged: _isEdit
+                  ? null
+                  : (value) => setState(() => _categoryId = value),
+              validator: (value) => value == null ? 'Pilih kategori' : null,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            CustomTextField(
+              controller: _amountController,
+              label: 'Jumlah Budget',
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Jumlah wajib diisi';
+                }
+                final parsed = double.tryParse(value.replaceAll(',', '.'));
+                if (parsed == null || parsed <= 0) {
+                  return 'Jumlah tidak valid';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            InkWell(
+              onTap: _pickPeriodStart,
+              child: InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'Periode Mulai',
+                ),
+                child: Text(
+                  DateFormatter.toDisplay(_periodStart.toIso8601String()),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            InkWell(
+              onTap: _pickPeriodEnd,
+              child: InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'Periode Selesai',
+                ),
+                child: Text(
+                  DateFormatter.toDisplay(_periodEnd.toIso8601String()),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            CustomButton(
+              label: _isEdit ? 'Simpan Perubahan' : 'Tambah Budget',
+              isLoading: _isSaving,
+              onPressed: _submit,
+            ),
           ],
         ),
       ),

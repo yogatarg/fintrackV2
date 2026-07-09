@@ -2,270 +2,267 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/constants/app_constants.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/date_formatter.dart';
-import '../../../data/models/transaction_model.dart';
+import '../../../data/local/daos/transaction_dao.dart';
 import '../../../providers/transaction_provider.dart';
 import '../../widgets/common/app_card.dart';
 import 'transaction_filter_sheet.dart';
 import 'transaction_form_screen.dart';
 
-class TransactionListScreen extends ConsumerStatefulWidget {
+Map<DateTime, List<TransactionWithDetails>> _groupByDate(
+  List<TransactionWithDetails> items,
+) {
+  final map = <DateTime, List<TransactionWithDetails>>{};
+  for (final item in items) {
+    final d = item.transaction.transactionDate;
+    final dateKey = DateTime(d.year, d.month, d.day);
+    map.putIfAbsent(dateKey, () => []).add(item);
+  }
+  return map;
+}
+
+class TransactionListScreen extends ConsumerWidget {
   const TransactionListScreen({super.key});
 
   @override
-  ConsumerState<TransactionListScreen> createState() =>
-      _TransactionListScreenState();
-}
-
-class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
-  final _scrollController = ScrollController();
-  bool _isFetchingMore = false; // guard lokal, sinkron
-
-  @override
-  void initState() {
-    super.initState();
-    _scrollController.addListener(_onScroll);
-  }
-
-  void _onScroll() {
-    if (_isFetchingMore) return;
-
-    if (_scrollController.position.pixels >=
-        _scrollController.position.maxScrollExtent - 200) {
-      _isFetchingMore = true;
-      ref.read(transactionProvider.notifier).loadMore().whenComplete(() {
-        _isFetchingMore = false;
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  Color _parseColor(String? hex) {
-    if (hex == null) return AppColors.primary;
-    try {
-      return Color(int.parse(hex.replaceFirst('#', '0xFF')));
-    } catch (_) {
-      return AppColors.primary;
-    }
-  }
-
-  String _groupLabel(String date) {
-    final txDate = DateTime.parse(date);
-    final today = DateTime.now();
-    final yesterday = today.subtract(const Duration(days: 1));
-
-    if (_isSameDay(txDate, today)) return 'Hari Ini';
-    if (_isSameDay(txDate, yesterday)) return 'Kemarin';
-    return DateFormatter.toDisplay(date);
-  }
-
-  bool _isSameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
-
-  @override
-  Widget build(BuildContext context) {
-    final state = ref.watch(transactionProvider);
-
-    // Group transactions by date
-    final grouped = <String, List<TransactionModel>>{};
-    for (final t in state.items) {
-      grouped.putIfAbsent(t.transactionDate, () => []).add(t);
-    }
-    final sortedDates = grouped.keys.toList()..sort((a, b) => b.compareTo(a));
+  Widget build(BuildContext context, WidgetRef ref) {
+    final transactionState = ref.watch(transactionProvider);
+    final isFilterActive = !transactionState.filter.isEmpty;
+    final grouped = _groupByDate(transactionState.items);
+    final dateKeys = grouped.keys.toList();
 
     return Scaffold(
-      backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('Transaksi'),
-        backgroundColor: AppColors.background,
-        elevation: 0,
         actions: [
           IconButton(
             icon: Icon(
               Icons.filter_list,
-              color: state.filter.isEmpty
-                  ? AppColors.textPrimary
-                  : AppColors.primary,
+              color: isFilterActive ? AppColors.primary : null,
             ),
-            onPressed: () => showModalBottomSheet(
-              context: context,
-              isScrollControlled: true,
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-              ),
-              builder: (_) => const TransactionFilterSheet(),
-            ),
+            onPressed: () => _openFilterSheet(context),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () async {
-          final result = await Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const TransactionFormScreen()),
-          );
-          if (result == true) {
-            ref.invalidate(transactionProvider);
-          }
+      body: RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: () async {
+          // transactionProvider sudah reactive (watchAllTransactions stream),
+          // jadi tidak perlu invalidate manual.
+          await Future.delayed(const Duration(milliseconds: 300));
         },
-        backgroundColor: AppColors.primary,
-        child: const Icon(Icons.add, color: Colors.white),
-      ),
-      body: state.isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : state.errorMessage != null && state.items.isEmpty
-          ? Center(child: Text(state.errorMessage!))
-          : state.items.isEmpty
-          ? const Center(
-              child: Text(
-                'Belum ada transaksi.',
-                style: TextStyle(color: Colors.grey),
-              ),
-            )
-          : RefreshIndicator(
-              onRefresh: () => ref.read(transactionProvider.notifier).fetch(),
-              child: ListView.builder(
-                controller: _scrollController,
-                padding: const EdgeInsets.all(16),
-                itemCount: sortedDates.length + (state.isLoadingMore ? 1 : 0),
-                itemBuilder: (context, index) {
-                  if (index == sortedDates.length) {
-                    return const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 16),
-                      child: Center(child: CircularProgressIndicator()),
-                    );
-                  }
-
-                  final date = sortedDates[index];
-                  final dayTransactions = grouped[date]!;
-
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8, bottom: 8),
+        child: transactionState.isLoading && transactionState.items.isEmpty
+            ? const Center(
+                child: CircularProgressIndicator(color: AppColors.primary),
+              )
+            : dateKeys.isEmpty
+                ? ListView(
+                    children: const [
+                      SizedBox(height: 120),
+                      Center(
                         child: Text(
-                          _groupLabel(date),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textSecondary,
+                          'Belum ada transaksi',
+                          style: TextStyle(
+                            color: AppColors.textMuted,
                             fontSize: 13,
                           ),
                         ),
                       ),
-                      ...dayTransactions.map((t) => _buildTransactionItem(t)),
-                      const SizedBox(height: 8),
                     ],
-                  );
-                },
-              ),
-            ),
-    );
-  }
-
-  Widget _buildTransactionItem(TransactionModel t) {
-    final isIncome = t.type == 'income';
-    final color = isIncome ? AppColors.income : AppColors.expense;
-    final categoryColor = _parseColor(t.category.color);
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: AppCard(
-        padding: const EdgeInsets.all(14),
-        onTap: () async {
-          final result = await Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => TransactionFormScreen(transaction: t),
-            ),
-          );
-          if (result == true) ref.invalidate(transactionProvider);
-        },
-        onLongPress: () => _showDeleteDialog(t),
-        child: Row(
-          children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: categoryColor.withOpacity(0.12),
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-              child: Icon(Icons.label, color: categoryColor, size: 18),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    t.category.name,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                      color: AppColors.textPrimary,
-                    ),
+                  )
+                : ListView.builder(
+                    padding: AppSpacing.screenPadding,
+                    itemCount: dateKeys.length,
+                    itemBuilder: (context, index) {
+                      final dateKey = dateKeys[index];
+                      final items = grouped[dateKey]!;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              DateFormatter.toDisplay(
+                                dateKey.toIso8601String(),
+                              ),
+                              style: AppTextStyles.sectionTitle,
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            ...items.map(
+                              (item) => Padding(
+                                padding: const EdgeInsets.only(
+                                  bottom: AppSpacing.sm,
+                                ),
+                                child: _TransactionTile(
+                                  item: item,
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => TransactionFormScreen(
+                                        transaction: item.transaction,
+                                      ),
+                                    ),
+                                  ),
+                                  onLongPress: () => _confirmDelete(
+                                    context,
+                                    ref,
+                                    item.transaction,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${t.wallet.name}${t.note != null && t.note!.isNotEmpty ? ' · ${t.note}' : ''}',
-                    style: AppTextStyles.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            Text(
-              '${isIncome ? '+' : '−'} ${CurrencyFormatter.format(t.amount)}',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: color,
-                fontSize: 14,
-              ),
-            ),
-          ],
+      ),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'transaction-fab',
+        backgroundColor: AppColors.primary,
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const TransactionFormScreen(),
+          ),
         ),
+        child: const Icon(Icons.add, color: Colors.black),
       ),
     );
   }
 
-  void _showDeleteDialog(TransactionModel t) {
-    showDialog(
+  void _openFilterSheet(BuildContext context) {
+    showModalBottomSheet<void>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Hapus Transaksi'),
-        content: const Text('Yakin ingin menghapus transaksi ini?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Batal'),
+      backgroundColor: AppColors.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => const TransactionFilterSheet(),
+    );
+  }
+
+  Future<void> _confirmDelete(
+    BuildContext context,
+    WidgetRef ref,
+    Transaction transaction,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: const Text(
+            'Hapus Transaksi?',
+            style: TextStyle(color: AppColors.textPrimary),
           ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              final success = await ref
-                  .read(transactionProvider.notifier)
-                  .delete(t.id);
-              if (success) {
-                ref.invalidate(transactionProvider);
-              } else if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Gagal menghapus transaksi.'),
-                    backgroundColor: Colors.red,
-                  ),
-                );
-              }
-            },
-            child: const Text('Hapus', style: TextStyle(color: Colors.red)),
+          content: const Text(
+            'Transaksi ini akan dihapus. Tindakan ini tidak dapat '
+            'dibatalkan.',
+            style: TextStyle(color: AppColors.textMuted),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Batal'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text(
+                'Hapus',
+                style: TextStyle(color: AppColors.expense),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed == true) {
+      final success =
+          await ref.read(transactionProvider.notifier).delete(transaction);
+      if (!context.mounted) return;
+      if (!success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppColors.expense,
+            content: Text('Gagal menghapus transaksi.'),
+          ),
+        );
+      }
+    }
+  }
+}
+
+class _TransactionTile extends StatelessWidget {
+  final TransactionWithDetails item;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  const _TransactionTile({
+    required this.item,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final transaction = item.transaction;
+    final isIncome = transaction.type == 'income';
+    final amountColor = isIncome ? AppColors.income : AppColors.expense;
+    final note = transaction.note;
+    final subtitleParts = [
+      item.wallet.name,
+      if (note != null && note.isNotEmpty) note,
+    ];
+
+    return AppCard(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: amountColor.withValues(alpha: 0.15),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              isIncome
+                  ? Icons.arrow_downward_rounded
+                  : Icons.arrow_upward_rounded,
+              color: amountColor,
+              size: 18,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(item.category.name, style: AppTextStyles.body),
+                const SizedBox(height: 2),
+                Text(
+                  subtitleParts.join(' • '),
+                  style: AppTextStyles.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          Text(
+            '${isIncome ? '+' : '-'} ${CurrencyFormatter.format(transaction.amount)}',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: amountColor,
+            ),
           ),
         ],
       ),

@@ -1,37 +1,38 @@
 // lib/presentation/screens/category/category_form_screen.dart
 
+import 'package:drift/drift.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/constants/app_constants.dart';
-import '../../../data/models/category_model.dart';
+import '../../../core/database/app_database.dart';
 import '../../../providers/category_provider.dart';
 import '../../widgets/common/custom_button.dart';
 import '../../widgets/common/custom_text_field.dart';
 
 class CategoryFormScreen extends ConsumerStatefulWidget {
-  final CategoryModel? category;
+  final Category? category;
 
   const CategoryFormScreen({super.key, this.category});
 
   @override
-  ConsumerState<CategoryFormScreen> createState() =>
-      _CategoryFormScreenState();
+  ConsumerState<CategoryFormScreen> createState() => _CategoryFormScreenState();
 }
 
 class _CategoryFormScreenState extends ConsumerState<CategoryFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  String _selectedType = 'expense';
+  late final TextEditingController _nameController;
+  late String _type;
+  bool _isSaving = false;
 
   bool get _isEdit => widget.category != null;
 
   @override
   void initState() {
     super.initState();
-    if (_isEdit) {
-      _nameController.text = widget.category!.name;
-      _selectedType = widget.category!.type;
-    }
+    final category = widget.category;
+    _nameController = TextEditingController(text: category?.name ?? '');
+    _type = category?.type ?? 'expense';
   }
 
   @override
@@ -40,42 +41,39 @@ class _CategoryFormScreenState extends ConsumerState<CategoryFormScreen> {
     super.dispose();
   }
 
-  Future<void> _handleSubmit() async {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final data = {
-      'name': _nameController.text.trim(),
-      'type': _selectedType,
-    };
+    setState(() => _isSaving = true);
 
-    bool success;
+    final notifier = ref.read(categoryProvider.notifier);
+    final name = _nameController.text.trim();
+
+    final bool success;
     if (_isEdit) {
-      success = await ref
-          .read(categoryProvider.notifier)
-          .update(widget.category!.id, data);
+      success = await notifier.update(
+        widget.category!.id,
+        CategoriesCompanion(name: Value(name), type: Value(_type)),
+      );
     } else {
-      success = await ref.read(categoryProvider.notifier).create(data);
+      success = await notifier.create(
+        CategoriesCompanion.insert(name: name, type: _type),
+      );
     }
 
-    if (success && mounted) {
-      Navigator.pop(context);
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+
+    if (success) {
+      Navigator.of(context).pop();
+    } else {
+      final error = ref.read(categoryProvider).errorMessage;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
+          backgroundColor: AppColors.expense,
           content: Text(
-            _isEdit
-                ? 'Kategori berhasil diperbarui.'
-                : 'Kategori berhasil dibuat.',
+            'Gagal menyimpan kategori${error != null ? ': $error' : ''}',
           ),
-          backgroundColor: AppColors.primary,
-        ),
-      );
-    } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ref.read(categoryProvider).errorMessage ?? 'Terjadi kesalahan.',
-          ),
-          backgroundColor: Colors.red,
         ),
       );
     }
@@ -83,90 +81,77 @@ class _CategoryFormScreenState extends ConsumerState<CategoryFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(categoryProvider);
-
     return Scaffold(
-      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text(_isEdit ? 'Edit Kategori' : 'Tambah Kategori'),
-        backgroundColor: AppColors.background,
-        elevation: 0,
+        title: Text(_isEdit ? 'Ubah Kategori' : 'Tambah Kategori'),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CustomTextField(
-                label: 'Nama Kategori',
-                controller: _nameController,
-                prefixIcon: const Icon(Icons.label_outline),
-                validator: (v) =>
-                    v == null || v.isEmpty ? 'Nama tidak boleh kosong' : null,
-              ),
-
-              const SizedBox(height: 20),
-
-              const Text(
-                'Tipe',
-                style: TextStyle(
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 10),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildTypeButton('expense', 'Pengeluaran',
-                        AppColors.expense),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _buildTypeButton('income', 'Pemasukan',
-                        AppColors.income),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 32),
-
-              CustomButton(
-                label: _isEdit ? 'Simpan Perubahan' : 'Buat Kategori',
-                onPressed: _handleSubmit,
-                isLoading: state.isLoading,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTypeButton(String value, String label, Color color) {
-    final isSelected = _selectedType == value;
-    return GestureDetector(
-      onTap: () => setState(() => _selectedType = value),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          color: isSelected ? color : Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected ? color : Colors.transparent,
-          ),
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: isSelected ? Colors.white : AppColors.textSecondary,
-              fontWeight: FontWeight.w600,
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: AppSpacing.screenPadding,
+          children: [
+            CustomTextField(
+              controller: _nameController,
+              label: 'Nama Kategori',
+              validator: (value) => (value == null || value.trim().isEmpty)
+                  ? 'Nama wajib diisi'
+                  : null,
             ),
-          ),
+            const SizedBox(height: AppSpacing.lg),
+            const Text('Tipe', style: AppTextStyles.sectionTitle),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Text('Pengeluaran'),
+                    selected: _type == 'expense',
+                    onSelected: (_) => setState(() => _type = 'expense'),
+                    selectedColor: AppColors.expense.withValues(alpha: 0.2),
+                    backgroundColor: AppColors.elevated,
+                    labelStyle: TextStyle(
+                      color: _type == 'expense'
+                          ? AppColors.expense
+                          : AppColors.textPrimary,
+                      fontSize: 13,
+                    ),
+                    side: BorderSide(
+                      color: _type == 'expense'
+                          ? AppColors.expense
+                          : AppColors.border,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Text('Pemasukan'),
+                    selected: _type == 'income',
+                    onSelected: (_) => setState(() => _type = 'income'),
+                    selectedColor: AppColors.income.withValues(alpha: 0.2),
+                    backgroundColor: AppColors.elevated,
+                    labelStyle: TextStyle(
+                      color: _type == 'income'
+                          ? AppColors.income
+                          : AppColors.textPrimary,
+                      fontSize: 13,
+                    ),
+                    side: BorderSide(
+                      color: _type == 'income'
+                          ? AppColors.income
+                          : AppColors.border,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            CustomButton(
+              label: _isEdit ? 'Simpan Perubahan' : 'Tambah Kategori',
+              isLoading: _isSaving,
+              onPressed: _submit,
+            ),
+          ],
         ),
       ),
     );

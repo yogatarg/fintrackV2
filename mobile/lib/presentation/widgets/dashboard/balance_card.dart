@@ -45,7 +45,9 @@ class _BalanceCardState extends State<BalanceCard> {
               GestureDetector(
                 onTap: () => setState(() => _hidden = !_hidden),
                 child: Icon(
-                  _hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                  _hidden
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
                   color: AppColors.textMuted,
                   size: 18,
                 ),

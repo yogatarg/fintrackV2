@@ -2,10 +2,10 @@ name: mobile
 description: "FinTrack Mobile Application"
 publish_to: "none"
 
-version: 1.0.0+1
+version: 2.0.0+1
 
 environment:
-  sdk: ^3.12.1
+  sdk: '>=3.0.0 <4.0.0'
 
 dependencies:
   flutter:
@@ -15,14 +15,15 @@ dependencies:
 
   # State Management
   flutter_riverpod: ^2.6.1
-  riverpod_annotation: ^2.6.1
 
-  # HTTP Client
-  dio: ^5.9.0
-  pretty_dio_logger: ^1.4.0
-
-  # Local Storage
-  flutter_secure_storage: ^9.2.4
+  drift: ^2.18.0                # Database lokal (rekomendasi)
+  drift_flutter: ^0.2.0         # Flutter integration
+  sqlite3_flutter_libs: ^0.5.0  # SQLite native
+  path_provider: ^2.1.0         # Lokasi file database
+  path: ^1.8.0                  # Path manipulation
+  share_plus: ^12.0.2           # Export/share file
+  file_picker: ^11.0.0          # Import file
+  permission_handler: ^11.0.0   # Storage permission
 
   # Navigation
   go_router: ^16.0.0
@@ -32,8 +33,6 @@ dependencies:
 
   # Utilities
   intl: ^0.20.2
-  cached_network_image: ^3.4.1
-  shimmer: ^3.0.0
   gap: ^3.0.1
 
 dev_dependencies:
@@ -42,7 +41,14 @@ dev_dependencies:
 
   flutter_lints: ^6.0.0
   build_runner: ^2.5.4
-  riverpod_generator: ^2.6.5
+  drift_dev: ^2.18.0
+
+  # Testing (Fase 8)
+  sqlite3: ^2.9.4
+  path_provider_platform_interface: ^2.1.2
+  share_plus_platform_interface: ^6.1.0
+  plugin_platform_interface: ^2.1.8
+  meta: ^1.18.0
 
 flutter:
   uses-material-design: true

@@ -1,28 +1,32 @@
 // lib/providers/category_provider.dart
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../core/network/network_providers.dart';
-import '../core/utils/result.dart';
-import '../data/models/category_model.dart';
-import '../data/repositories/category_repository.dart';
+import 'dart:async';
 
-final categoryRepositoryProvider = Provider<CategoryRepository>((ref) {
-  return CategoryRepository(apiClient: ref.watch(apiClientProvider));
-});
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/database/app_database.dart';
+import '../core/database/repository_providers.dart';
+import '../data/local/repositories/local_category_repository.dart';
 
 class CategoryState {
-  final List<CategoryModel> categories;
+  final List<Category> categories;
   final bool isLoading;
   final String? errorMessage;
 
-  const CategoryState({
+  CategoryState({
     this.categories = const [],
     this.isLoading = false,
     this.errorMessage,
   });
 
+  List<Category> get incomeCategories =>
+      categories.where((c) => c.type == 'income').toList();
+
+  List<Category> get expenseCategories =>
+      categories.where((c) => c.type == 'expense').toList();
+
   CategoryState copyWith({
-    List<CategoryModel>? categories,
+    List<Category>? categories,
     bool? isLoading,
     String? errorMessage,
   }) {
@@ -32,87 +36,60 @@ class CategoryState {
       errorMessage: errorMessage,
     );
   }
-
-  List<CategoryModel> get incomeCategories =>
-      categories.where((c) => c.type == 'income').toList();
-
-  List<CategoryModel> get expenseCategories =>
-      categories.where((c) => c.type == 'expense').toList();
 }
 
 class CategoryNotifier extends StateNotifier<CategoryState> {
-  final CategoryRepository _repository;
+  final LocalCategoryRepository _repository;
+  late final StreamSubscription<List<Category>> _subscription;
 
-  CategoryNotifier(this._repository) : super(const CategoryState()) {
-    fetch();
-  }
-
-  Future<void> fetch({String? type}) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
-    final result = await _repository.getCategories(type: type);
-    result.when(
-      success: (categories) => state = CategoryState(categories: categories),
-      error: (f) => state = state.copyWith(
-        isLoading: false,
-        errorMessage: f.message,
-      ),
-    );
-  }
-
-  Future<bool> create(Map<String, dynamic> data) async {
-    state = state.copyWith(isLoading: true);
-    final result = await _repository.createCategory(data);
-    return result.when(
-      success: (category) {
+  CategoryNotifier(this._repository) : super(CategoryState(isLoading: true)) {
+    _subscription = _repository.watchAll().listen(
+      (categories) {
+        state = state.copyWith(categories: categories, isLoading: false);
+      },
+      onError: (Object error) {
         state = state.copyWith(
           isLoading: false,
-          categories: [...state.categories, category],
+          errorMessage: error.toString(),
         );
-        return true;
-      },
-      error: (f) {
-        state = state.copyWith(isLoading: false, errorMessage: f.message);
-        return false;
       },
     );
   }
 
-  Future<bool> update(int id, Map<String, dynamic> data) async {
-    state = state.copyWith(isLoading: true);
-    final result = await _repository.updateCategory(id, data);
-    return result.when(
-      success: (updated) {
-        state = state.copyWith(
-          isLoading: false,
-          categories: state.categories
-              .map((c) => c.id == id ? updated : c)
-              .toList(),
-        );
-        return true;
-      },
-      error: (f) {
-        state = state.copyWith(isLoading: false, errorMessage: f.message);
-        return false;
-      },
-    );
+  Future<bool> create(CategoriesCompanion data) async {
+    try {
+      await _repository.create(data);
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> update(int id, CategoriesCompanion data) async {
+    try {
+      await _repository.update(id, data);
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
   }
 
   Future<bool> delete(int id) async {
-    state = state.copyWith(isLoading: true);
-    final result = await _repository.deleteCategory(id);
-    return result.when(
-      success: (_) {
-        state = state.copyWith(
-          isLoading: false,
-          categories: state.categories.where((c) => c.id != id).toList(),
-        );
-        return true;
-      },
-      error: (f) {
-        state = state.copyWith(isLoading: false, errorMessage: f.message);
-        return false;
-      },
-    );
+    try {
+      await _repository.delete(id);
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _subscription.cancel();
+    super.dispose();
   }
 }
 

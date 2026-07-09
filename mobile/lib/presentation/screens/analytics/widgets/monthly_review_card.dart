@@ -2,116 +2,95 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../providers/analytics_provider.dart';
-import 'analytics_error_state.dart';
+import '../../../widgets/common/app_card.dart';
+import '../../../widgets/common/skeleton_box.dart';
 
 class MonthlyReviewCard extends ConsumerWidget {
   const MonthlyReviewCard({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final asyncValue = ref.watch(monthlyReviewProvider);
+    final asyncData = ref.watch(monthlyReviewProvider);
 
-    return asyncValue.when(
-      loading: () => _buildSkeleton(),
-      error: (err, _) => AnalyticsErrorState(error: err),
-      data: (review) {
-        return Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: AppColors.cardBackground,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.05),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
+    return asyncData.when(
+      loading: () => const SkeletonBox(height: 200),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (data) {
+        return AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Review Bulanan',
+                      style: AppTextStyles.sectionTitle),
+                  Text(data.period, style: AppTextStyles.label),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: _StatColumn(
+                      label: 'Pemasukan',
+                      amount: data.totalIncome,
+                      color: AppColors.income,
+                    ),
+                  ),
+                  Expanded(
+                    child: _StatColumn(
+                      label: 'Pengeluaran',
+                      amount: data.totalExpense,
+                      color: AppColors.expense,
+                    ),
+                  ),
+                  Expanded(
+                    child: _StatColumn(
+                      label: 'Tabungan',
+                      amount: data.totalSaving,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
               Text(
-                'Ringkasan ${review.period}',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                ),
+                'Saving rate: ${data.savingRate.toStringAsFixed(0)}%',
+                style: AppTextStyles.label,
               ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildStat(
-                      'Pemasukan',
-                      review.totalIncome,
-                      AppColors.income,
-                    ),
-                  ),
-                  Expanded(
-                    child: _buildStat(
-                      'Pengeluaran',
-                      review.totalExpense,
-                      AppColors.expense,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildStat(
-                      'Tabungan',
-                      review.totalSaving,
-                      AppColors.primary,
-                    ),
-                  ),
-                  Expanded(
-                    child: _buildStat(
-                      'Saving Rate',
-                      null,
-                      AppColors.primary,
-                      customValue: '${review.savingRate.toStringAsFixed(1)}%',
-                    ),
-                  ),
-                ],
-              ),
-              if (review.topCategories.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                const Divider(),
-                const SizedBox(height: 8),
-                const Text(
-                  'Kategori Terbesar',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
-                ),
-                const SizedBox(height: 8),
-                ...review.topCategories
-                    .take(3)
-                    .map(
-                      (c) => Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              c.categoryName,
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                            Text(
-                              CurrencyFormatter.format(c.total),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
+              if (data.topCategories.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                const Text('Kategori Teratas', style: AppTextStyles.label),
+                const SizedBox(height: AppSpacing.xs),
+                ...data.topCategories.map(
+                  (c) => Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          c.categoryName,
+                          style: const TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 12,
+                          ),
                         ),
-                      ),
+                        Text(
+                          CurrencyFormatter.format(c.total),
+                          style: const TextStyle(
+                            color: AppColors.textMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                ),
               ],
             ],
           ),
@@ -119,40 +98,36 @@ class MonthlyReviewCard extends ConsumerWidget {
       },
     );
   }
+}
 
-  Widget _buildStat(
-    String label,
-    double? value,
-    Color color, {
-    String? customValue,
-  }) {
+class _StatColumn extends StatelessWidget {
+  final String label;
+  final double amount;
+  final Color color;
+
+  const _StatColumn({
+    required this.label,
+    required this.amount,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text(label, style: AppTextStyles.label),
+        const SizedBox(height: 4),
         Text(
-          label,
-          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          customValue ?? CurrencyFormatter.format(value ?? 0),
+          CurrencyFormatter.format(amount),
           style: TextStyle(
-            fontWeight: FontWeight.bold,
             color: color,
-            fontSize: 13,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
           ),
+          overflow: TextOverflow.ellipsis,
         ),
       ],
-    );
-  }
-
-  Widget _buildSkeleton() {
-    return Container(
-      height: 220,
-      decoration: BoxDecoration(
-        color: Colors.grey.shade200,
-        borderRadius: BorderRadius.circular(16),
-      ),
     );
   }
 }

@@ -1,17 +1,16 @@
-// lib/presentation/screens/saving_goal/add_progress_sheet.dart — full rewrite
+// lib/presentation/screens/saving_goal/add_progress_sheet.dart
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/constants/app_constants.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/utils/currency_formatter.dart';
-import '../../../data/models/saving_goal_model.dart';
 import '../../../providers/saving_goal_provider.dart';
-import '../../widgets/common/custom_button.dart';
 import '../../widgets/common/custom_text_field.dart';
 
 class AddProgressSheet extends ConsumerStatefulWidget {
-  final SavingGoalModel goal;
+  final SavingGoal goal;
 
   const AddProgressSheet({super.key, required this.goal});
 
@@ -20,9 +19,21 @@ class AddProgressSheet extends ConsumerStatefulWidget {
 }
 
 class _AddProgressSheetState extends ConsumerState<AddProgressSheet> {
-  final _amountController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
-  bool _isSubmitting = false;
+  late final TextEditingController _amountController;
+  bool _isSaving = false;
+
+  double get _remaining =>
+      (widget.goal.targetAmount - widget.goal.currentAmount).clamp(
+        0,
+        double.infinity,
+      );
+
+  @override
+  void initState() {
+    super.initState();
+    _amountController = TextEditingController();
+  }
 
   @override
   void dispose() {
@@ -30,29 +41,37 @@ class _AddProgressSheetState extends ConsumerState<AddProgressSheet> {
     super.dispose();
   }
 
-  Future<void> _handleSubmit() async {
-    if (_isSubmitting) return;
+  void _setQuickAmount(double fraction) {
+    final amount = _remaining * fraction;
+    setState(() {
+      _amountController.text = amount == amount.roundToDouble()
+          ? amount.toStringAsFixed(0)
+          : amount.toStringAsFixed(2);
+    });
+  }
+
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() => _isSubmitting = true);
+    setState(() => _isSaving = true);
 
-    final amount = double.parse(_amountController.text);
+    final amount = double.parse(_amountController.text.replaceAll(',', '.'));
     final success = await ref
         .read(savingGoalProvider.notifier)
         .addProgress(widget.goal.id, amount);
 
-    setState(() => _isSubmitting = false);
+    if (!mounted) return;
+    setState(() => _isSaving = false);
 
-    if (success && mounted) {
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Progress berhasil ditambahkan.')),
-      );
-    } else if (mounted) {
+    if (success) {
+      Navigator.of(context).pop();
+    } else {
+      final error = ref.read(savingGoalProvider).errorMessage;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
+          backgroundColor: AppColors.expense,
           content: Text(
-            ref.read(savingGoalProvider).errorMessage ?? 'Terjadi kesalahan.',
+            'Gagal menambah progress${error != null ? ': $error' : ''}',
           ),
         ),
       );
@@ -61,205 +80,110 @@ class _AddProgressSheetState extends ConsumerState<AddProgressSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final sisa = widget.goal.remainingAmount;
-    final bottomPadding = MediaQuery.of(context).viewInsets.bottom;
-
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    return Padding(
+      padding: EdgeInsets.only(
+        left: AppSpacing.md,
+        right: AppSpacing.md,
+        top: AppSpacing.md,
+        bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.md,
       ),
-      // Padding bawah = keyboard height + safe area + extra breathing room
-      padding: EdgeInsets.fromLTRB(24, 8, 24, bottomPadding + 24),
-      child: SingleChildScrollView(
-        // ← wrap dengan scroll agar tidak overflow saat keyboard muncul
-        physics: const NeverScrollableScrollPhysics(),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Handle bar
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 20),
-                  decoration: BoxDecoration(
-                    color: AppColors.border,
-                    borderRadius: BorderRadius.circular(2),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.goal.name, style: AppTextStyles.sectionTitle),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Sisa target: ${CurrencyFormatter.format(_remaining)}',
+              style: AppTextStyles.label,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            CustomTextField(
+              controller: _amountController,
+              label: 'Jumlah',
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Jumlah wajib diisi';
+                }
+                final parsed = double.tryParse(value.replaceAll(',', '.'));
+                if (parsed == null || parsed <= 0) {
+                  return 'Jumlah tidak valid';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: 8,
+              children: [
+                _QuickAmountChip(
+                  label: '25%',
+                  onTap: () => _setQuickAmount(0.25),
+                ),
+                _QuickAmountChip(
+                  label: '50%',
+                  onTap: () => _setQuickAmount(0.5),
+                ),
+                _QuickAmountChip(
+                  label: '100%',
+                  onTap: () => _setQuickAmount(1),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed:
+                        _isSaving ? null : () => Navigator.of(context).pop(),
+                    child: const Text('Batal'),
                   ),
                 ),
-              ),
-
-              Text(
-                widget.goal.name,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                  letterSpacing: -0.3,
-                ),
-              ),
-
-              const SizedBox(height: 4),
-
-              Text(
-                'Sisa target: ${CurrencyFormatter.format(sisa)}',
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textMuted,
-                ),
-              ),
-
-              const SizedBox(height: 8),
-
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: (widget.goal.progressPercentage / 100).clamp(0.0, 1.0),
-                  minHeight: 5,
-                  backgroundColor: AppColors.elevated,
-                  color: AppColors.primary,
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              CustomTextField(
-                label: 'Jumlah yang ditabung',
-                controller: _amountController,
-                keyboardType: TextInputType.number,
-                prefixIcon: const Icon(Icons.savings_outlined),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
-                ],
-                validator: (v) {
-                  if (v == null || v.isEmpty) {
-                    return 'Jumlah tidak boleh kosong';
-                  }
-                  final amount = double.tryParse(v);
-                  if (amount == null || amount < 1000) {
-                    return 'Jumlah minimal Rp1.000';
-                  }
-                  if (sisa > 0 && amount > sisa) {
-                    return 'Melebihi sisa target (${CurrencyFormatter.format(sisa)})';
-                  }
-                  return null;
-                },
-              ),
-
-              const SizedBox(height: 12),
-
-              Wrap(
-                spacing: 8,
-                children: _quickAmounts(sisa).map((amount) {
-                  return ActionChip(
-                    label: Text(
-                      CurrencyFormatter.format(amount),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                    backgroundColor: AppColors.elevated,
-                    side: const BorderSide(color: AppColors.border),
-                    onPressed: () {
-                      _amountController.text = amount.toStringAsFixed(0);
-                    },
-                  );
-                }).toList(),
-              ),
-
-              const SizedBox(height: 24),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _isSubmitting
-                          ? null
-                          : () => Navigator.pop(context),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 52),
-                        side: const BorderSide(color: AppColors.border),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppRadius.md),
-                        ),
-                      ),
-                      child: const Text(
-                        'Batal',
-                        style: TextStyle(color: AppColors.textMuted),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: ElevatedButton(
-                      onPressed: _isSubmitting ? null : _handleSubmit,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.black,
-                        minimumSize: const Size(0, 52),
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppRadius.md),
-                        ),
-                      ),
-                      child: _isSubmitting
-                          ? const SizedBox(
-                              height: 18,
-                              width: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.black,
-                              ),
-                            )
-                          : const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.check, size: 18),
-                                SizedBox(width: 6),
-                                Text(
-                                  'Tambahkan',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 15,
-                                  ),
-                                ),
-                              ],
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: _isSaving ? null : _submit,
+                    child: _isSaving
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.black,
                             ),
-                    ),
+                          )
+                        : const Text('Tambahkan'),
                   ),
-                ],
-              ),
-
-              // Extra padding di bawah agar tidak terpotong gesture bar
-              const SizedBox(height: 8),
-            ],
-          ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
+}
 
-  // Quick amount suggestions berdasarkan sisa target
-  List<double> _quickAmounts(double sisa) {
-    if (sisa <= 0) return [];
+class _QuickAmountChip extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
 
-    final suggestions = <double>[];
+  const _QuickAmountChip({required this.label, required this.onTap});
 
-    // 25%, 50%, 100% dari sisa
-    final pct25 = (sisa * 0.25).roundToDouble();
-    final pct50 = (sisa * 0.5).roundToDouble();
-
-    if (pct25 >= 1000) suggestions.add(pct25);
-    if (pct50 >= 1000 && pct50 != pct25) suggestions.add(pct50);
-    if (sisa >= 1000) suggestions.add(sisa); // lunasi sekaligus
-
-    // Batasi 3 chip saja
-    return suggestions.take(3).toList();
+  @override
+  Widget build(BuildContext context) {
+    return ActionChip(
+      label: Text(label),
+      onPressed: onTap,
+      backgroundColor: AppColors.elevated,
+      side: const BorderSide(color: AppColors.border),
+      labelStyle: const TextStyle(color: AppColors.textPrimary, fontSize: 13),
+    );
   }
 }

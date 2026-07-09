@@ -2,12 +2,12 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../providers/category_provider.dart';
 import '../../../providers/transaction_provider.dart';
 import '../../../providers/wallet_provider.dart';
-import '../../../core/utils/date_picker_helper.dart';
 
 class TransactionFilterSheet extends ConsumerStatefulWidget {
   const TransactionFilterSheet({super.key});
@@ -22,93 +22,78 @@ class _TransactionFilterSheetState
   String? _type;
   int? _walletId;
   int? _categoryId;
-  DateTime? _startDate;
-  DateTime? _endDate;
+  DateTimeRange? _dateRange;
 
   @override
   void initState() {
     super.initState();
-    final current = ref.read(transactionProvider).filter;
-    _type = current.type;
-    _walletId = current.walletId;
-    _categoryId = current.categoryId;
-    _startDate = current.startDate != null
-        ? DateTime.parse(current.startDate!)
-        : null;
-    _endDate = current.endDate != null
-        ? DateTime.parse(current.endDate!)
-        : null;
-  }
-
-  Future<void> _pickDateRange() async {
-    final range = await showAppDateRangePicker(
-      context: context,
-      firstDate: DateTime(2020),
-      lastDate: DateTime.now(),
-      initialDateRange: _startDate != null && _endDate != null
-          ? DateTimeRange(start: _startDate!, end: _endDate!)
-          : null,
-    );
-    if (range != null) {
-      setState(() {
-        _startDate = range.start;
-        _endDate = range.end;
-      });
+    final filter = ref.read(transactionProvider).filter;
+    _type = filter.type;
+    _walletId = filter.walletId;
+    _categoryId = filter.categoryId;
+    if (filter.startDate != null && filter.endDate != null) {
+      _dateRange = DateTimeRange(
+        start: filter.startDate!,
+        end: filter.endDate!,
+      );
     }
   }
 
-  void _applyFilter() {
-    final filter = TransactionFilter(
-      type: _type,
-      walletId: _walletId,
-      categoryId: _categoryId,
-      startDate: _startDate != null
-          ? DateFormatter.toApiFormat(_startDate!)
-          : null,
-      endDate: _endDate != null ? DateFormatter.toApiFormat(_endDate!) : null,
-    );
-
-    ref.read(transactionProvider.notifier).fetch(newFilter: filter);
-    Navigator.pop(context);
+  void _reset() {
+    setState(() {
+      _type = null;
+      _walletId = null;
+      _categoryId = null;
+      _dateRange = null;
+    });
   }
 
-  void _resetFilter() {
-    ref
-        .read(transactionProvider.notifier)
-        .fetch(newFilter: const TransactionFilter());
-    Navigator.pop(context);
+  Future<void> _pickDateRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(now.year + 1, 12, 31),
+      initialDateRange: _dateRange,
+    );
+    if (picked != null) {
+      setState(() => _dateRange = picked);
+    }
+  }
+
+  Future<void> _apply() async {
+    await ref.read(transactionProvider.notifier).applyFilter(
+          TransactionFilter(
+            type: _type,
+            walletId: _walletId,
+            categoryId: _categoryId,
+            startDate: _dateRange?.start,
+            endDate: _dateRange?.end,
+          ),
+        );
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final walletState = ref.watch(walletProvider);
-    final categoryState = ref.watch(categoryProvider);
-
-    if (walletState.isLoading || categoryState.isLoading) {
-      return const SizedBox(
-        height: 200,
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-
-    final wallets = walletState.wallets;
-    final categories = categoryState.categories;
+    final wallets = ref.watch(walletProvider).wallets;
+    final categories = ref.watch(categoryProvider).categories;
 
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.only(
+        left: AppSpacing.md,
+        right: AppSpacing.md,
+        top: AppSpacing.md,
+        bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.md,
+      ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Filter Transaksi',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 20),
-
-          // Type filter
-          const Text('Tipe', style: TextStyle(fontWeight: FontWeight.w500)),
-          const SizedBox(height: 8),
+          const Text('Filter Transaksi', style: AppTextStyles.sectionTitle),
+          const SizedBox(height: AppSpacing.md),
+          const Text('Tipe', style: AppTextStyles.label),
+          const SizedBox(height: AppSpacing.xs),
           Wrap(
             spacing: 8,
             children: [
@@ -129,162 +114,72 @@ class _TransactionFilterSheetState
               ),
             ],
           ),
-
-          const SizedBox(height: 16),
-
-          // Wallet filter
-          const Text('Wallet', style: TextStyle(fontWeight: FontWeight.w500)),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.md),
+          const Text('Wallet', style: AppTextStyles.label),
+          const SizedBox(height: AppSpacing.xs),
           DropdownButtonFormField<int?>(
-            value: _walletId,
-            dropdownColor: AppColors.surface,
-            style: const TextStyle(color: AppColors.textPrimary, fontSize: 15),
-            iconEnabledColor: AppColors.textMuted,
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: AppColors.surface,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                borderSide: const BorderSide(color: AppColors.border),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                borderSide: const BorderSide(
-                  color: AppColors.border,
-                  width: 0.8,
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                borderSide: const BorderSide(
-                  color: AppColors.primary,
-                  width: 1.5,
-                ),
-              ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 14,
-              ),
-            ),
-            hint: const Text(
-              'Semua Wallet',
-              style: TextStyle(color: AppColors.textMuted),
-            ),
+            initialValue: _walletId,
+            decoration: const InputDecoration(hintText: 'Semua wallet'),
             items: [
-              const DropdownMenuItem(
-                value: null,
-                child: Text(
-                  'Semua Wallet',
-                  style: TextStyle(color: AppColors.textPrimary),
-                ),
+              const DropdownMenuItem<int?>(
+                child: Text('Semua wallet'),
               ),
               ...wallets.map(
-                (w) => DropdownMenuItem(
+                (w) => DropdownMenuItem<int?>(
                   value: w.id,
-                  child: Text(
-                    w.name,
-                    style: const TextStyle(color: AppColors.textPrimary),
-                  ),
+                  child: Text(w.name),
                 ),
               ),
             ],
-            onChanged: (v) => setState(() => _walletId = v),
+            onChanged: (value) => setState(() => _walletId = value),
           ),
-
-          const SizedBox(height: 16),
-
-          // Category filter
-          const Text('Kategori', style: TextStyle(fontWeight: FontWeight.w500)),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.md),
+          const Text('Kategori', style: AppTextStyles.label),
+          const SizedBox(height: AppSpacing.xs),
           DropdownButtonFormField<int?>(
-            value: _categoryId,
-            dropdownColor: AppColors.surface,
-            style: const TextStyle(color: AppColors.textPrimary, fontSize: 15),
-            iconEnabledColor: AppColors.textMuted,
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: AppColors.surface,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                borderSide: const BorderSide(color: AppColors.border),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                borderSide: const BorderSide(
-                  color: AppColors.border,
-                  width: 0.8,
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                borderSide: const BorderSide(
-                  color: AppColors.primary,
-                  width: 1.5,
-                ),
-              ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 14,
-              ),
-            ),
-            hint: const Text(
-              'Semua Kategori',
-              style: TextStyle(color: AppColors.textMuted),
-            ),
+            initialValue: _categoryId,
+            decoration: const InputDecoration(hintText: 'Semua kategori'),
             items: [
-              const DropdownMenuItem(
-                value: null,
-                child: Text(
-                  'Semua Kategori',
-                  style: TextStyle(color: AppColors.textPrimary),
-                ),
+              const DropdownMenuItem<int?>(
+                child: Text('Semua kategori'),
               ),
               ...categories.map(
-                (c) => DropdownMenuItem(
+                (c) => DropdownMenuItem<int?>(
                   value: c.id,
-                  child: Text(
-                    c.name,
-                    style: const TextStyle(color: AppColors.textPrimary),
-                  ),
+                  child: Text(c.name),
                 ),
               ),
             ],
-            onChanged: (v) => setState(() => _categoryId = v),
+            onChanged: (value) => setState(() => _categoryId = value),
           ),
-
-          const SizedBox(height: 16),
-
-          // Date range
-          const Text('Periode', style: TextStyle(fontWeight: FontWeight.w500)),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _pickDateRange,
-            icon: const Icon(Icons.calendar_today, size: 16),
-            label: Text(
-              _startDate != null && _endDate != null
-                  ? '${DateFormatter.toApiFormat(_startDate!)} → ${DateFormatter.toApiFormat(_endDate!)}'
-                  : 'Pilih Rentang Tanggal',
+          const SizedBox(height: AppSpacing.md),
+          const Text('Rentang Tanggal', style: AppTextStyles.label),
+          const SizedBox(height: AppSpacing.xs),
+          InkWell(
+            onTap: _pickDateRange,
+            child: InputDecorator(
+              decoration: const InputDecoration(),
+              child: Text(
+                _dateRange == null
+                    ? 'Semua tanggal'
+                    : '${DateFormatter.toDisplay(_dateRange!.start.toIso8601String())} - '
+                        '${DateFormatter.toDisplay(_dateRange!.end.toIso8601String())}',
+              ),
             ),
           ),
-
-          const SizedBox(height: 24),
-
+          const SizedBox(height: AppSpacing.lg),
           Row(
             children: [
               Expanded(
                 child: OutlinedButton(
-                  onPressed: _resetFilter,
+                  onPressed: _reset,
                   child: const Text('Reset'),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: _applyFilter,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                  ),
+                  onPressed: _apply,
                   child: const Text('Terapkan'),
                 ),
               ),

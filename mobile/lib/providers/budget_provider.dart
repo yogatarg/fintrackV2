@@ -1,28 +1,27 @@
 // lib/providers/budget_provider.dart
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../core/network/network_providers.dart';
-import '../core/utils/result.dart';
-import '../data/models/budget_model.dart';
-import '../data/repositories/budget_repository.dart';
+import 'dart:async';
 
-final budgetRepositoryProvider = Provider<BudgetRepository>((ref) {
-  return BudgetRepository(apiClient: ref.watch(apiClientProvider));
-});
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/database/app_database.dart';
+import '../core/database/repository_providers.dart';
+import '../data/local/daos/budget_dao.dart';
+import '../data/local/repositories/local_budget_repository.dart';
 
 class BudgetState {
-  final List<BudgetModel> budgets;
+  final List<BudgetWithCategory> budgets;
   final bool isLoading;
   final String? errorMessage;
 
-  const BudgetState({
+  BudgetState({
     this.budgets = const [],
     this.isLoading = false,
     this.errorMessage,
   });
 
   BudgetState copyWith({
-    List<BudgetModel>? budgets,
+    List<BudgetWithCategory>? budgets,
     bool? isLoading,
     String? errorMessage,
   }) {
@@ -35,74 +34,57 @@ class BudgetState {
 }
 
 class BudgetNotifier extends StateNotifier<BudgetState> {
-  final BudgetRepository _repository;
+  final LocalBudgetRepository _repository;
+  late final StreamSubscription<List<BudgetWithCategory>> _subscription;
 
-  BudgetNotifier(this._repository) : super(const BudgetState()) {
-    fetch();
-  }
-
-  Future<void> fetch() async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
-    final result = await _repository.getBudgets();
-    result.when(
-      success: (budgets) => state = BudgetState(budgets: budgets),
-      error: (f) =>
-          state = state.copyWith(isLoading: false, errorMessage: f.message),
-    );
-  }
-
-  Future<bool> create(Map<String, dynamic> data) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
-    final result = await _repository.createBudget(data);
-    return result.when(
-      success: (budget) {
+  BudgetNotifier(this._repository) : super(BudgetState(isLoading: true)) {
+    _subscription = _repository.watchAll().listen(
+      (budgets) {
+        state = state.copyWith(budgets: budgets, isLoading: false);
+      },
+      onError: (Object error) {
         state = state.copyWith(
           isLoading: false,
-          budgets: [...state.budgets, budget],
+          errorMessage: error.toString(),
         );
-        return true;
-      },
-      error: (f) {
-        state = state.copyWith(isLoading: false, errorMessage: f.message);
-        return false;
       },
     );
   }
 
-  Future<bool> update(int id, Map<String, dynamic> data) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
-    final result = await _repository.updateBudget(id, data);
-    return result.when(
-      success: (updated) {
-        state = state.copyWith(
-          isLoading: false,
-          budgets: state.budgets.map((b) => b.id == id ? updated : b).toList(),
-        );
-        return true;
-      },
-      error: (f) {
-        state = state.copyWith(isLoading: false, errorMessage: f.message);
-        return false;
-      },
-    );
+  Future<bool> create(BudgetsCompanion data) async {
+    try {
+      await _repository.create(data);
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> update(int id, BudgetsCompanion data) async {
+    try {
+      await _repository.update(id, data);
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
   }
 
   Future<bool> delete(int id) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
-    final result = await _repository.deleteBudget(id);
-    return result.when(
-      success: (_) {
-        state = state.copyWith(
-          isLoading: false,
-          budgets: state.budgets.where((b) => b.id != id).toList(),
-        );
-        return true;
-      },
-      error: (f) {
-        state = state.copyWith(isLoading: false, errorMessage: f.message);
-        return false;
-      },
-    );
+    try {
+      await _repository.delete(id);
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _subscription.cancel();
+    super.dispose();
   }
 }
 

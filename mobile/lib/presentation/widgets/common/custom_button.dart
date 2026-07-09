@@ -1,7 +1,6 @@
 // lib/presentation/widgets/common/custom_button.dart
 
 import 'package:flutter/material.dart';
-import '../../../core/constants/app_constants.dart';
 
 class CustomButton extends StatelessWidget {
   final String label;

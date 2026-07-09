@@ -2,223 +2,216 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/constants/app_constants.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/utils/currency_formatter.dart';
-import '../../../data/models/wallet_model.dart';
 import '../../../providers/wallet_provider.dart';
 import '../../widgets/common/app_card.dart';
-import '../../widgets/common/section_header.dart';
 import 'wallet_form_screen.dart';
 
 class WalletListScreen extends ConsumerWidget {
   const WalletListScreen({super.key});
 
-  static const _typeLabels = {
-    'cash': 'Tunai',
-    'bank': 'Bank',
-    'e-wallet': 'E-Wallet',
-    'investment': 'Investasi',
-  };
-
-  static const _typeIcons = {
-    'cash': Icons.payments_outlined,
-    'bank': Icons.account_balance_outlined,
-    'e-wallet': Icons.phone_android_outlined,
-    'investment': Icons.trending_up_outlined,
-  };
-
-  Color _parseColor(String? hex) {
-    if (hex == null) return AppColors.primary;
-    try {
-      return Color(int.parse(hex.replaceFirst('#', '0xFF')));
-    } catch (_) {
-      return AppColors.primary;
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(walletProvider);
+    final walletState = ref.watch(walletProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Wallet'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.add, color: AppColors.primary),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const WalletFormScreen()),
-            ),
-          ),
-        ],
-      ),
-      body: state.isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: () => ref.read(walletProvider.notifier).fetch(),
-              color: AppColors.primary,
-              backgroundColor: AppColors.elevated,
-              child: ListView(
-                padding: const EdgeInsets.all(20),
+      appBar: AppBar(title: const Text('Wallet')),
+      body: RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: () async {
+          // walletProvider sudah reactive (watchAllWallets stream), jadi
+          // tidak perlu invalidate manual — cukup beri jeda kecil supaya
+          // indikator refresh sempat terlihat.
+          await Future.delayed(const Duration(milliseconds: 300));
+        },
+        child: walletState.isLoading && walletState.wallets.isEmpty
+            ? const Center(
+                child: CircularProgressIndicator(color: AppColors.primary),
+              )
+            : ListView(
+                padding: AppSpacing.screenPadding,
                 children: [
-                  // Total card
-                  AppCard(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Total Saldo', style: AppTextStyles.label),
-                        const SizedBox(height: 8),
-                        Text(
-                          CurrencyFormatter.format(state.totalBalance),
-                          style: AppTextStyles.heroAmount,
+                  _TotalBalanceCard(total: walletState.totalBalance),
+                  const SizedBox(height: AppSpacing.lg),
+                  if (walletState.wallets.isEmpty)
+                    _buildEmptyState()
+                  else
+                    ...walletState.wallets.map(
+                      (wallet) => Padding(
+                        padding: const EdgeInsets.only(
+                          bottom: AppSpacing.sm,
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${state.wallets.length} wallet terhubung',
-                          style: AppTextStyles.label,
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  if (state.wallets.isEmpty)
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 40),
-                        child: Column(
-                          children: [
-                            const Icon(
-                              Icons.account_balance_wallet_outlined,
-                              size: 40,
-                              color: AppColors.textMuted,
+                        child: _WalletTile(
+                          wallet: wallet,
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => WalletFormScreen(wallet: wallet),
                             ),
-                            const SizedBox(height: 12),
-                            const Text(
-                              'Belum ada wallet.',
-                              style: TextStyle(
-                                color: AppColors.textMuted,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            TextButton(
-                              onPressed: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => const WalletFormScreen(),
-                                ),
-                              ),
-                              child: const Text('Tambah Wallet'),
-                            ),
-                          ],
+                          ),
+                          onLongPress: () =>
+                              _confirmDelete(context, ref, wallet),
                         ),
                       ),
-                    )
-                  else ...[
-                    const SectionHeader(title: 'Daftar Wallet'),
-                    const SizedBox(height: 12),
-                    ...state.wallets.map(
-                      (w) => _buildWalletItem(context, ref, w),
                     ),
-                  ],
+                  const SizedBox(height: 80),
                 ],
               ),
-            ),
+      ),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'wallet-fab',
+        backgroundColor: AppColors.primary,
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const WalletFormScreen()),
+        ),
+        child: const Icon(Icons.add, color: Colors.black),
+      ),
     );
   }
 
-  Widget _buildWalletItem(BuildContext context, WidgetRef ref, WalletModel w) {
-    final color = _parseColor(w.color);
+  Widget _buildEmptyState() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 48),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.account_balance_wallet_outlined,
+            size: 48,
+            color: AppColors.textMuted,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          const Text(
+            'Belum ada wallet',
+            style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmDelete(
+    BuildContext context,
+    WidgetRef ref,
+    Wallet wallet,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: const Text(
+            'Hapus Wallet?',
+            style: TextStyle(color: AppColors.textPrimary),
+          ),
+          content: Text(
+            'Wallet "${wallet.name}" akan dihapus. Tindakan ini tidak '
+            'dapat dibatalkan.',
+            style: const TextStyle(color: AppColors.textMuted),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Batal'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text(
+                'Hapus',
+                style: TextStyle(color: AppColors.expense),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed == true) {
+      final success = await ref.read(walletProvider.notifier).delete(wallet.id);
+      if (!context.mounted) return;
+      if (!success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppColors.expense,
+            content: Text('Gagal menghapus wallet.'),
+          ),
+        );
+      }
+    }
+  }
+}
+
+class _TotalBalanceCard extends StatelessWidget {
+  final double total;
+
+  const _TotalBalanceCard({required this.total});
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Total Saldo', style: AppTextStyles.label),
+          const SizedBox(height: 10),
+          Text(
+            CurrencyFormatter.format(total),
+            style: AppTextStyles.heroAmount,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WalletTile extends StatelessWidget {
+  final Wallet wallet;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  const _WalletTile({
+    required this.wallet,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = kWalletIcons[wallet.icon] ?? Icons.account_balance_wallet;
+    final color =
+        wallet.color != null ? colorFromHex(wallet.color!) : AppColors.primary;
+    final typeLabel = kWalletTypeLabels[wallet.type] ?? wallet.type;
 
     return AppCard(
-      padding: const EdgeInsets.all(16),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => WalletFormScreen(wallet: w)),
-      ),
-      onLongPress: () => _showDeleteDialog(context, ref, w),
+      onTap: onTap,
+      onLongPress: onLongPress,
       child: Row(
         children: [
           Container(
             width: 44,
             height: 44,
+            alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: color.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              border: Border.all(color: color.withOpacity(0.2)),
+              color: color.withValues(alpha: 0.15),
+              shape: BoxShape.circle,
             ),
-            child: Icon(
-              _typeIcons[w.type] ?? Icons.account_balance_wallet_outlined,
-              color: color,
-              size: 20,
-            ),
+            child: Icon(icon, color: color, size: 20),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  w.name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
-                    fontSize: 14,
-                  ),
-                ),
+                Text(wallet.name, style: AppTextStyles.body),
                 const SizedBox(height: 2),
-                Text(
-                  _typeLabels[w.type] ?? w.type,
-                  style: AppTextStyles.label,
-                ),
+                Text(typeLabel, style: AppTextStyles.label),
               ],
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                CurrencyFormatter.format(w.balance),
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 15,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(w.currency, style: AppTextStyles.label),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showDeleteDialog(BuildContext context, WidgetRef ref, WalletModel w) {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: const Text('Hapus Wallet', style: TextStyle(color: AppColors.textPrimary)),
-        content: Text(
-          'Yakin ingin menghapus "${w.name}"?',
-          style: const TextStyle(color: AppColors.textMuted),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Batal', style: TextStyle(color: AppColors.textMuted)),
-          ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              await ref.read(walletProvider.notifier).delete(w.id);
-            },
-            child: const Text('Hapus', style: TextStyle(color: AppColors.expense)),
+          Text(
+            CurrencyFormatter.format(wallet.balance),
+            style: AppTextStyles.mediumAmount,
           ),
         ],
       ),

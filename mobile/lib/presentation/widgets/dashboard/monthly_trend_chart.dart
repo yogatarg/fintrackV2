@@ -2,12 +2,13 @@
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/currency_formatter.dart';
-import '../../../data/models/dashboard_model.dart';
+import '../../../data/local/daos/transaction_dao.dart';
 
 class MonthlyTrendChart extends StatelessWidget {
-  final List<MonthlyTrendModel> data;
+  final List<MonthlyTrendData> data;
 
   const MonthlyTrendChart({super.key, required this.data});
 
@@ -27,7 +28,8 @@ class MonthlyTrendChart extends StatelessWidget {
 
     final maxY = data.fold<double>(
       0,
-      (max, e) => e.income > max ? e.income : (e.expense > max ? e.expense : max),
+      (max, e) =>
+          e.income > max ? e.income : (e.expense > max ? e.expense : max),
     );
 
     return SizedBox(
@@ -59,7 +61,10 @@ class MonthlyTrendChart extends StatelessWidget {
                     return const SizedBox.shrink();
                   }
                   // Ambil bulan saja: "Jan", "Feb", dst
-                  final label = data[index].label.split(' ').first;
+                  final label = DateFormat(
+                    'MMM',
+                    'id_ID',
+                  ).format(data[index].month);
                   return Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(

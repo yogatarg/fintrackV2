@@ -2,69 +2,71 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/constants/app_constants.dart';
 import '../../../../providers/analytics_provider.dart';
-import 'analytics_error_state.dart';
+import '../../../widgets/common/app_card.dart';
+import '../../../widgets/common/skeleton_box.dart';
 
 class NoSpendDayCard extends ConsumerWidget {
   const NoSpendDayCard({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final asyncValue = ref.watch(noSpendDayProvider);
+    final asyncData = ref.watch(noSpendDayProvider);
 
-    return asyncValue.when(
-      loading: () => _buildSkeleton(),
-      error: (err, _) => AnalyticsErrorState(error: err),
+    return asyncData.when(
+      loading: () => const SkeletonBox(height: 130),
+      error: (_, __) => const SizedBox.shrink(),
       data: (data) {
-        return Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.primary.withOpacity(0.08),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Row(
+        return AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Column(
+              const Text('No Spend Day', style: AppTextStyles.sectionTitle),
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    '${data.currentStreak.abs()}',
+                    '${data.currentStreak}',
                     style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 32,
+                      fontWeight: FontWeight.w700,
                       color: AppColors.primary,
+                      height: 1,
                     ),
                   ),
-                  const Text('hari streak', style: TextStyle(fontSize: 11)),
+                  const Padding(
+                    padding: EdgeInsets.only(left: 6, bottom: 4),
+                    child: Text('hari beruntun', style: AppTextStyles.label),
+                  ),
                 ],
               ),
-              const SizedBox(width: 16),
-              Container(width: 1, height: 40, color: Colors.grey.shade300),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Text(
-                  '${data.currentStreak.abs()}', // abs() untuk antisipasi nilai negatif
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.primary,
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                data.message,
+                style:
+                    const TextStyle(color: AppColors.textMuted, fontSize: 12),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '${data.noSpendDaysThisMonth}/${data.totalDaysThisMonth} hari bulan ini',
+                    style: AppTextStyles.label,
                   ),
-                ),
+                  Text(
+                    'Rekor: ${data.longestStreak} hari',
+                    style: AppTextStyles.label,
+                  ),
+                ],
               ),
             ],
           ),
         );
       },
-    );
-  }
-
-  Widget _buildSkeleton() {
-    return Container(
-      height: 80,
-      decoration: BoxDecoration(
-        color: Colors.grey.shade200,
-        borderRadius: BorderRadius.circular(16),
-      ),
     );
   }
 }

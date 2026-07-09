@@ -2,201 +2,233 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/constants/app_constants.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/utils/currency_formatter.dart';
-import '../../../data/models/budget_model.dart';
+import '../../../core/utils/date_formatter.dart';
+import '../../../data/local/daos/budget_dao.dart';
 import '../../../providers/budget_provider.dart';
 import '../../widgets/common/app_card.dart';
 import 'budget_form_screen.dart';
 
+String _riskLevelFor(Budget budget) {
+  if (budget.spentAmount > budget.amount) return 'over';
+
+  final totalDays = budget.periodEnd.difference(budget.periodStart).inDays;
+  final elapsedDays = DateTime.now().difference(budget.periodStart).inDays;
+
+  final usagePercentage =
+      budget.amount == 0 ? 0.0 : (budget.spentAmount / budget.amount) * 100;
+  final periodProgressPercentage =
+      totalDays == 0 ? 0.0 : (elapsedDays / totalDays) * 100;
+
+  if (usagePercentage > periodProgressPercentage + 20) return 'high';
+  if (usagePercentage >= 80) return 'medium';
+  return 'low';
+}
+
+Color _riskColor(String riskLevel) {
+  switch (riskLevel) {
+    case 'over':
+      return AppColors.riskOver;
+    case 'high':
+      return AppColors.riskHigh;
+    case 'medium':
+      return AppColors.riskMedium;
+    default:
+      return AppColors.riskLow;
+  }
+}
+
+String _riskLabel(String riskLevel) {
+  switch (riskLevel) {
+    case 'over':
+      return 'Melebihi';
+    case 'high':
+      return 'Tinggi';
+    case 'medium':
+      return 'Waspada';
+    default:
+      return 'Aman';
+  }
+}
+
 class BudgetListScreen extends ConsumerWidget {
   const BudgetListScreen({super.key});
 
-  Color _riskColor(String risk) {
-    switch (risk) {
-      case 'over':
-        return AppColors.riskOver;
-      case 'high':
-        return AppColors.riskHigh;
-      case 'medium':
-        return AppColors.riskMedium;
-      default:
-        return AppColors.riskLow;
-    }
-  }
-
-  String _riskLabel(String risk) {
-    switch (risk) {
-      case 'over':
-        return 'Melebihi Budget';
-      case 'high':
-        return 'Risiko Tinggi';
-      case 'medium':
-        return 'Perlu Diperhatikan';
-      default:
-        return 'Aman';
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(budgetProvider);
+    final budgetState = ref.watch(budgetProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const BudgetFormScreen()),
-        ),
-        backgroundColor: AppColors.primary,
-        child: const Icon(Icons.add, color: Colors.white),
-      ),
-      body: state.isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : state.errorMessage != null && state.budgets.isEmpty
-          ? Center(child: Text(state.errorMessage!))
-          : state.budgets.isEmpty
+      body: budgetState.isLoading && budgetState.budgets.isEmpty
           ? const Center(
-              child: Text(
-                'Belum ada budget.\nBuat budget untuk mengontrol pengeluaran.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey),
-              ),
+              child: CircularProgressIndicator(color: AppColors.primary),
             )
-          : RefreshIndicator(
-              onRefresh: () => ref.read(budgetProvider.notifier).fetch(),
-              child: ListView.separated(
-                padding: const EdgeInsets.all(16),
-                itemCount: state.budgets.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 12),
-                itemBuilder: (context, index) =>
-                    _buildBudgetCard(context, ref, state.budgets[index]),
-              ),
-            ),
+          : budgetState.budgets.isEmpty
+              ? const Center(
+                  child: Text(
+                    'Belum ada budget',
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+                  ),
+                )
+              : ListView.separated(
+                  padding: AppSpacing.screenPadding,
+                  itemCount: budgetState.budgets.length,
+                  separatorBuilder: (_, __) =>
+                      const SizedBox(height: AppSpacing.sm),
+                  itemBuilder: (context, index) {
+                    final item = budgetState.budgets[index];
+                    return _BudgetTile(
+                      item: item,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => BudgetFormScreen(budget: item.budget),
+                        ),
+                      ),
+                      onLongPress: () =>
+                          _confirmDelete(context, ref, item.budget),
+                    );
+                  },
+                ),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'budget-fab',
+        backgroundColor: AppColors.primary,
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const BudgetFormScreen()),
+        ),
+        child: const Icon(Icons.add, color: Colors.black),
+      ),
     );
   }
 
-  Widget _buildBudgetCard(
+  Future<void> _confirmDelete(
     BuildContext context,
     WidgetRef ref,
-    BudgetModel budget,
-  ) {
-    final riskColor = _riskColor(budget.riskLevel);
-    final progress = (budget.usagePercentage / 100).clamp(0.0, 1.0);
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: AppCard(
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => BudgetFormScreen(budget: budget)),
-        ),
-        onLongPress: () => _showDeleteDialog(context, ref, budget),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  budget.category.name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: riskColor.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(AppRadius.full),
-                  ),
-                  child: Text(
-                    _riskLabel(budget.riskLevel),
-                    style: TextStyle(
-                      color: riskColor,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
+    Budget budget,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: const Text(
+            'Hapus Budget?',
+            style: TextStyle(color: AppColors.textPrimary),
+          ),
+          content: const Text(
+            'Budget ini akan dihapus. Tindakan ini tidak dapat dibatalkan.',
+            style: TextStyle(color: AppColors.textMuted),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Batal'),
             ),
-            const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 6,
-                backgroundColor: AppColors.elevated,
-                color: riskColor,
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text(
+                'Hapus',
+                style: TextStyle(color: AppColors.expense),
               ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '${CurrencyFormatter.format(budget.spentAmount)} dari ${CurrencyFormatter.format(budget.amount)}',
-                  style: AppTextStyles.label,
-                ),
-                Text(
-                  '${budget.usagePercentage.toStringAsFixed(0)}%',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: riskColor,
-                  ),
-                ),
-              ],
             ),
           ],
-        ),
-      ),
+        );
+      },
     );
-  }
 
-  void _showDeleteDialog(
-    BuildContext context,
-    WidgetRef ref,
-    BudgetModel budget,
-  ) {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Hapus Budget'),
-        content: Text(
-          'Yakin ingin menghapus budget "${budget.category.name}"?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Batal'),
+    if (confirmed == true) {
+      final success = await ref.read(budgetProvider.notifier).delete(budget.id);
+      if (!context.mounted) return;
+      if (!success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppColors.expense,
+            content: Text('Gagal menghapus budget.'),
           ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              final success = await ref
-                  .read(budgetProvider.notifier)
-                  .delete(budget.id);
-              if (!success && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      ref.read(budgetProvider).errorMessage ??
-                          'Gagal menghapus budget.',
-                    ),
-                    backgroundColor: Colors.red,
+        );
+      }
+    }
+  }
+}
+
+class _BudgetTile extends StatelessWidget {
+  final BudgetWithCategory item;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  const _BudgetTile({
+    required this.item,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final budget = item.budget;
+    final category = item.category;
+    final riskLevel = _riskLevelFor(budget);
+    final color = _riskColor(riskLevel);
+    final usageRatio = budget.amount == 0
+        ? 0.0
+        : (budget.spentAmount / budget.amount).clamp(0.0, 1.0);
+
+    return AppCard(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(category.name, style: AppTextStyles.body),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(AppRadius.full),
+                ),
+                child: Text(
+                  _riskLabel(riskLevel),
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
                   ),
-                );
-              }
-            },
-            child: const Text('Hapus', style: TextStyle(color: Colors.red)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            child: LinearProgressIndicator(
+              value: usageRatio,
+              minHeight: 8,
+              backgroundColor: AppColors.elevated,
+              valueColor: AlwaysStoppedAnimation<Color>(color),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '${CurrencyFormatter.format(budget.spentAmount)} / '
+                '${CurrencyFormatter.format(budget.amount)}',
+                style: AppTextStyles.label,
+              ),
+              Text(
+                '${DateFormatter.toDisplay(budget.periodStart.toIso8601String())} - '
+                '${DateFormatter.toDisplay(budget.periodEnd.toIso8601String())}',
+                style: AppTextStyles.label,
+              ),
+            ],
           ),
         ],
       ),

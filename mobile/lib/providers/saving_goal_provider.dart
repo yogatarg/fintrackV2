@@ -1,28 +1,32 @@
 // lib/providers/saving_goal_provider.dart
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../core/network/network_providers.dart';
-import '../core/utils/result.dart';
-import '../data/models/saving_goal_model.dart';
-import '../data/repositories/saving_goal_repository.dart';
+import 'dart:async';
 
-final savingGoalRepositoryProvider = Provider<SavingGoalRepository>((ref) {
-  return SavingGoalRepository(apiClient: ref.watch(apiClientProvider));
-});
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/database/app_database.dart';
+import '../core/database/repository_providers.dart';
+import '../data/local/repositories/local_saving_goal_repository.dart';
 
 class SavingGoalState {
-  final List<SavingGoalModel> goals;
+  final List<SavingGoal> goals;
   final bool isLoading;
   final String? errorMessage;
 
-  const SavingGoalState({
+  SavingGoalState({
     this.goals = const [],
     this.isLoading = false,
     this.errorMessage,
   });
 
+  List<SavingGoal> get activeGoals =>
+      goals.where((g) => g.status == 'active').toList();
+
+  List<SavingGoal> get completedGoals =>
+      goals.where((g) => g.status == 'completed').toList();
+
   SavingGoalState copyWith({
-    List<SavingGoalModel>? goals,
+    List<SavingGoal>? goals,
     bool? isLoading,
     String? errorMessage,
   }) {
@@ -32,102 +36,75 @@ class SavingGoalState {
       errorMessage: errorMessage,
     );
   }
-
-  List<SavingGoalModel> get activeGoals =>
-      goals.where((g) => g.status == 'active').toList();
-
-  List<SavingGoalModel> get completedGoals =>
-      goals.where((g) => g.status == 'completed').toList();
 }
 
 class SavingGoalNotifier extends StateNotifier<SavingGoalState> {
-  final SavingGoalRepository _repository;
+  final LocalSavingGoalRepository _repository;
+  late final StreamSubscription<List<SavingGoal>> _subscription;
 
-  SavingGoalNotifier(this._repository) : super(const SavingGoalState()) {
-    fetch();
-  }
-
-  Future<void> fetch() async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
-    final result = await _repository.getGoals();
-    result.when(
-      success: (goals) => state = SavingGoalState(goals: goals),
-      error: (f) =>
-          state = state.copyWith(isLoading: false, errorMessage: f.message),
-    );
-  }
-
-  Future<bool> create(Map<String, dynamic> data) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
-    final result = await _repository.createGoal(data);
-    return result.when(
-      success: (goal) {
-        state = state.copyWith(isLoading: false, goals: [...state.goals, goal]);
-        return true;
+  SavingGoalNotifier(this._repository)
+      : super(SavingGoalState(isLoading: true)) {
+    _subscription = _repository.watchAll().listen(
+      (goals) {
+        state = state.copyWith(goals: goals, isLoading: false);
       },
-      error: (f) {
-        state = state.copyWith(isLoading: false, errorMessage: f.message);
-        return false;
-      },
-    );
-  }
-
-  Future<bool> update(int id, Map<String, dynamic> data) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
-    final result = await _repository.updateGoal(id, data);
-    return result.when(
-      success: (updated) {
+      onError: (Object error) {
         state = state.copyWith(
           isLoading: false,
-          goals: state.goals.map((g) => g.id == id ? updated : g).toList(),
+          errorMessage: error.toString(),
         );
-        return true;
-      },
-      error: (f) {
-        state = state.copyWith(isLoading: false, errorMessage: f.message);
-        return false;
       },
     );
+  }
+
+  Future<bool> create(SavingGoalsCompanion data) async {
+    try {
+      await _repository.create(data);
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> update(int id, SavingGoalsCompanion data) async {
+    try {
+      await _repository.update(id, data);
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
   }
 
   Future<bool> addProgress(int id, double amount) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
-    final result = await _repository.addProgress(id, amount);
-    return result.when(
-      success: (updated) {
-        state = state.copyWith(
-          isLoading: false,
-          goals: state.goals.map((g) => g.id == id ? updated : g).toList(),
-        );
-        return true;
-      },
-      error: (f) {
-        state = state.copyWith(isLoading: false, errorMessage: f.message);
-        return false;
-      },
-    );
+    try {
+      await _repository.addProgress(id, amount);
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
   }
 
   Future<bool> delete(int id) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
-    final result = await _repository.deleteGoal(id);
-    return result.when(
-      success: (_) {
-        state = state.copyWith(
-          isLoading: false,
-          goals: state.goals.where((g) => g.id != id).toList(),
-        );
-        return true;
-      },
-      error: (f) {
-        state = state.copyWith(isLoading: false, errorMessage: f.message);
-        return false;
-      },
-    );
+    try {
+      await _repository.delete(id);
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _subscription.cancel();
+    super.dispose();
   }
 }
 
 final savingGoalProvider =
     StateNotifierProvider<SavingGoalNotifier, SavingGoalState>((ref) {
-      return SavingGoalNotifier(ref.watch(savingGoalRepositoryProvider));
-    });
+  return SavingGoalNotifier(ref.watch(savingGoalRepositoryProvider));
+});

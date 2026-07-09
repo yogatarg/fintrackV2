@@ -1,12 +1,13 @@
 // lib/presentation/screens/main_shell.dart
 
 import 'package:flutter/material.dart';
+
 import '../../core/constants/app_constants.dart';
-import 'dashboard/dashboard_screen.dart';
-import 'wallet/wallet_list_screen.dart';
-import 'category/category_list_screen.dart';
-import 'transaction/transaction_list_screen.dart';
 import 'budget_saving_tab.dart';
+import 'dashboard/dashboard_screen.dart';
+import 'settings/settings_screen.dart';
+import 'transaction/transaction_list_screen.dart';
+import 'wallet/wallet_list_screen.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -16,59 +17,73 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
-  int _index = 0;
+  int _currentIndex = 0;
 
-  final _screens = const [
+  static const _screens = [
     DashboardScreen(),
     TransactionListScreen(),
     WalletListScreen(),
-    CategoryListScreen(),
     BudgetSavingTab(),
+    SettingsScreen(),
+  ];
+
+  static const _destinations = [
+    NavigationDestination(
+      icon: Icon(Icons.grid_view_rounded),
+      label: 'Dashboard',
+    ),
+    NavigationDestination(icon: Icon(Icons.receipt_long), label: 'Transaksi'),
+    NavigationDestination(
+      icon: Icon(Icons.account_balance_wallet),
+      label: 'Wallet',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.pie_chart),
+      label: 'Budget & Tabungan',
+    ),
+    NavigationDestination(icon: Icon(Icons.settings), label: 'Pengaturan'),
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(
-        index: _index,
-        children: _screens,
-      ),
+      body: IndexedStack(index: _currentIndex, children: _screens),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           border: Border(
             top: BorderSide(color: AppColors.border, width: 0.5),
           ),
         ),
-        child: NavigationBar(
-          selectedIndex: _index,
-          onDestinationSelected: (i) => setState(() => _index = i),
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.grid_view_outlined),
-              selectedIcon: Icon(Icons.grid_view_rounded),
-              label: 'Dashboard',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.receipt_long_outlined),
-              selectedIcon: Icon(Icons.receipt_long),
-              label: 'Transaksi',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.account_balance_wallet_outlined),
-              selectedIcon: Icon(Icons.account_balance_wallet),
-              label: 'Wallet',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.label_outline),
-              selectedIcon: Icon(Icons.label),
-              label: 'Kategori',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.pie_chart_outline),
-              selectedIcon: Icon(Icons.pie_chart),
-              label: 'Budget',
-            ),
-          ],
+        child: NavigationBarTheme(
+          data: NavigationBarThemeData(
+            backgroundColor: AppColors.surface,
+            indicatorColor: AppColors.primary.withValues(alpha: 0.15),
+            iconTheme: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) {
+                return const IconThemeData(color: AppColors.primary);
+              }
+              return const IconThemeData(color: AppColors.textMuted);
+            }),
+            labelTextStyle: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) {
+                return const TextStyle(
+                  color: AppColors.primary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                );
+              }
+              return const TextStyle(
+                color: AppColors.textMuted,
+                fontSize: 11,
+              );
+            }),
+          ),
+          child: NavigationBar(
+            selectedIndex: _currentIndex,
+            onDestinationSelected: (index) =>
+                setState(() => _currentIndex = index),
+            destinations: _destinations,
+          ),
         ),
       ),
     );

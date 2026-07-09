@@ -2,65 +2,62 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../providers/analytics_provider.dart';
+import '../../../widgets/common/app_card.dart';
+import '../../../widgets/common/skeleton_box.dart';
 
 class SpendingAlertCard extends ConsumerWidget {
   const SpendingAlertCard({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final asyncValue = ref.watch(spendingAlertProvider);
+    final asyncData = ref.watch(spendingAlertProvider);
 
-    return asyncValue.when(
-      loading: () => _buildSkeleton(),
+    return asyncData.when(
+      loading: () => const SkeletonBox(height: 110),
       error: (_, __) => const SizedBox.shrink(),
       data: (data) {
-        if (!data.isAlertTriggered) return const SizedBox.shrink();
+        final color =
+            data.isAlertTriggered ? AppColors.expense : AppColors.primary;
 
-        return Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(color: AppColors.border, width: 0.5),
-          ),
+        return AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Peringatan Pengeluaran Hari Ini',
-                    style: AppTextStyles.sectionTitle,
+                  Icon(
+                    data.isAlertTriggered
+                        ? Icons.warning_amber_rounded
+                        : Icons.check_circle_outline,
+                    color: color,
+                    size: 18,
                   ),
-                  Text(
-                    CurrencyFormatter.format(data.todaySpending),
-                    style: AppTextStyles.mediumAmount,
-                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  const Text('Peringatan Pengeluaran',
+                      style: AppTextStyles.sectionTitle),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               Text(
                 data.message,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textMuted,
-                ),
+                style:
+                    const TextStyle(color: AppColors.textPrimary, fontSize: 13),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.sm),
               Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Rata-rata harian: ${CurrencyFormatter.format(data.dailyAverage)}',
+                    'Hari ini: ${CurrencyFormatter.format(data.todaySpending)}',
                     style: AppTextStyles.label,
                   ),
-                  const SizedBox(width: 8),
                   Text(
-                    '(${data.percentageAboveAverage.toStringAsFixed(1)}%)',
-                    style: const TextStyle(color: AppColors.expense),
+                    'Rata-rata: ${CurrencyFormatter.format(data.dailyAverage)}',
+                    style: AppTextStyles.label,
                   ),
                 ],
               ),
@@ -68,16 +65,6 @@ class SpendingAlertCard extends ConsumerWidget {
           ),
         );
       },
-    );
-  }
-
-  Widget _buildSkeleton() {
-    return Container(
-      height: 100,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-      ),
     );
   }
 }
